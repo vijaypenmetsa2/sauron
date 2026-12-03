@@ -6,7 +6,7 @@ Self-hosted hardware monitoring for all your machines.
 - **Nazgûl** is the agent: one static binary (~10 MB on disk, ~30 MB of RAM) for Linux, Windows, macOS and FreeBSD. It installs as a service that starts at boot, or runs as a Docker container on a Synology or other NAS.
 
 ```
-  ┌──────────── Sauron (Docker, :8080) ────────────┐
+  ┌──────────── Sauron (Docker, :8666) ────────────┐
   │  dashboard · history · min/max · installers     │
   └───────┬─────────────┬─────────────┬────────────┘
           │ HTTP :9877  │ (Tailscale) │
@@ -25,7 +25,7 @@ git clone <this repo> sauron && cd sauron
 docker compose up -d --build
 ```
 
-Open `http://<tailscale-ip>:8080`. The first build compiles the agent for every platform and takes a few minutes.
+Open `http://<tailscale-ip>:8666`. The first build compiles the agent for every platform and takes a few minutes.
 
 Settings live in `docker-compose.yml` as environment variables:
 
@@ -43,17 +43,17 @@ Click **＋ Nazgûl** in the dashboard. It shows the exact commands with your to
 
 **Linux / macOS**
 ```sh
-curl -fsSL http://SAURON:8080/install.sh | sudo sh -s -- --token YOUR_TOKEN
+curl -fsSL http://SAURON:8666/install.sh | sudo sh -s -- --token YOUR_TOKEN
 ```
 
 **Windows** (Administrator PowerShell)
 ```powershell
-& ([scriptblock]::Create((irm http://SAURON:8080/install.ps1))) -Token YOUR_TOKEN
+& ([scriptblock]::Create((irm http://SAURON:8666/install.ps1))) -Token YOUR_TOKEN
 ```
 
 **Synology / NAS / any Docker host** (over SSH; uses the stock `alpine` image, nothing to build):
 ```sh
-sudo docker run -d --name nazgul --restart unless-stopped --privileged --network host --pid host   -v /:/host:ro -v /var/run/docker.sock:/var/run/docker.sock -e NAZGUL_HOST_ROOT=/host -e HOST_ETC=/host/etc   alpine:3.20 sh -c "wget -qO- http://SAURON:8080/docker-entry.sh | sh -s -- --token YOUR_TOKEN"
+sudo docker run -d --name nazgul --restart unless-stopped --privileged --network host --pid host   -v /:/host:ro -v /var/run/docker.sock:/var/run/docker.sock -e NAZGUL_HOST_ROOT=/host -e HOST_ETC=/host/etc   alpine:3.20 sh -c "wget -qO- http://SAURON:8666/docker-entry.sh | sh -s -- --token YOUR_TOKEN"
 ```
 The dashboard also shows a docker-compose version you can paste into **Container Manager → Project → Create**.
 The container installs `smartctl` and reports every drive's SMART health: temperature, power-on hours, power cycles, reallocated/pending/uncorrectable sectors, SSD wear, data written and unsafe shutdowns. It also reports the NAS model and DSM version, `/volumeN` usage, and the NAS's Docker containers. Drives that have spun down are not woken; they show 💤 standby with their last known data. The agent is downloaded again each time the container starts, so restarting the container updates it.
@@ -71,10 +71,10 @@ You can also add a machine by hand with **＋ Nazgûl → Add by address**.
 ## 3. Uninstall: one line
 
 ```sh
-curl -fsSL http://SAURON:8080/uninstall.sh | sudo sh
+curl -fsSL http://SAURON:8666/uninstall.sh | sudo sh
 ```
 ```powershell
-irm http://SAURON:8080/uninstall.ps1 | iex
+irm http://SAURON:8666/uninstall.ps1 | iex
 ```
 ```sh
 sudo docker rm -f nazgul     # Docker / Synology
