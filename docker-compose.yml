@@ -1,0 +1,16 @@
+services:
+  sauron:
+    build: .
+    image: sauron:latest
+    container_name: sauron
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      - POLL_INTERVAL=2s             # default refresh rate; change it live in the UI (0.5s-5s)
+      # - PASSWORD=changeme          # protect the dashboard (user: anything, password: this)
+      # - TOKEN=your-own-secret      # otherwise one is generated and saved in ./data/token
+      # - PUBLIC_URL=http://<tailscale-ip>:8080   # URL agents use to reach Sauron (defaults to the URL you browse with)
+      # - HISTORY_MINUTES=60         # history kept in memory per node

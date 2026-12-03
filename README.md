@@ -1,0 +1,137 @@
+# Sauron & the Nazgûl
+
+Self-hosted hardware monitoring for all your machines.
+
+- **Sauron** is the main node: a Docker container with a web dashboard. It polls every agent and keeps about an hour of history.
+- **Nazgûl** is the agent: one static binary (~10 MB on disk, ~30 MB of RAM) for Linux, Windows, macOS and FreeBSD. It installs as a service that starts at boot, or runs as a Docker container on a Synology or other NAS.
+
+```
+  ┌──────────── Sauron (Docker, :8080) ────────────┐
+  │  dashboard · history · min/max · installers     │
+  └───────┬─────────────┬─────────────┬────────────┘
+          │ HTTP :9877  │ (Tailscale) │
+     ┌────▼───┐    ┌────▼───┐    ┌────▼───┐
+     │ Nazgûl │    │ Nazgûl │    │ Nazgûl │
+     │ Linux  │    │Windows │    │ macOS  │
+     └────────┘    └────────┘    └────────┘
+```
+
+## 1. Run Sauron
+
+On any Docker host (ideally one that's on your tailnet):
+
+```sh
+git clone <this repo> sauron && cd sauron
+docker compose up -d --build
+```
+
+Open `http://<tailscale-ip>:8080`. The first build compiles the agent for every platform and takes a few minutes.
+
+Settings live in `docker-compose.yml` as environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PASSWORD` | *(none)* | Turns on basic auth for the dashboard |
+| `TOKEN` | generated, saved in `./data/token` | Shared secret that agents require |
+| `PUBLIC_URL` | URL you browse with | Address the install commands tell agents to use |
+| `POLL_INTERVAL` | `2s` | Starting refresh rate. Change it live with the ⟳ picker in the top bar (0.5 s to 5 s). The choice is saved, and agents switch their sampling rate to match. |
+| `HISTORY_MINUTES` | `60` | Minutes of history kept per node |
+
+## 2. Install a Nazgûl: one line
+
+Click **＋ Nazgûl** in the dashboard. It shows the exact commands with your token filled in.
+
+**Linux / macOS**
+```sh
+curl -fsSL http://SAURON:8080/install.sh | sudo sh -s -- --token YOUR_TOKEN
+```
+
+**Windows** (Administrator PowerShell)
+```powershell
+& ([scriptblock]::Create((irm http://SAURON:8080/install.ps1))) -Token YOUR_TOKEN
+```
+
+**Synology / NAS / any Docker host** (over SSH; uses the stock `alpine` image, nothing to build):
+```sh
+sudo docker run -d --name nazgul --restart unless-stopped --privileged --network host --pid host   -v /:/host:ro -v /var/run/docker.sock:/var/run/docker.sock -e NAZGUL_HOST_ROOT=/host -e HOST_ETC=/host/etc   alpine:3.20 sh -c "wget -qO- http://SAURON:8080/docker-entry.sh | sh -s -- --token YOUR_TOKEN"
+```
+The dashboard also shows a docker-compose version you can paste into **Container Manager → Project → Create**.
+The container installs `smartctl` and reports every drive's SMART health: temperature, power-on hours, power cycles, reallocated/pending/uncorrectable sectors, SSD wear, data written and unsafe shutdowns. It also reports the NAS model and DSM version, `/volumeN` usage, and the NAS's Docker containers. Drives that have spun down are not woken; they show 💤 standby with their last known data. The agent is downloaded again each time the container starts, so restarting the container updates it.
+Why the flags: `--privileged` gives access to the disks for SMART and to `/sys` sensors; `--pid host`, `--network host` and `-v /:/host:ro` let it see the host's CPU, network and volumes instead of the container's own.
+
+The installer:
+1. downloads the correct binary for the OS and CPU from Sauron
+2. registers it as a boot service (systemd / OpenRC on Linux, a launchd daemon on macOS, a Windows Service on Windows)
+3. opens port 9877 in the firewall (Windows Firewall, ufw or firewalld)
+4. registers the machine with Sauron, using its Tailscale IP if one exists, so it shows up as a new tab
+
+Optional flags: `--port 9877`, `--name my-host`, `--no-register` (PowerShell: `-Port`, `-Name`, `-NoRegister`).
+You can also add a machine by hand with **＋ Nazgûl → Add by address**.
+
+## 3. Uninstall: one line
+
+```sh
+curl -fsSL http://SAURON:8080/uninstall.sh | sudo sh
+```
+```powershell
+irm http://SAURON:8080/uninstall.ps1 | iex
+```
+```sh
+sudo docker rm -f nazgul     # Docker / Synology
+```
+After that, remove the node in the dashboard (**Edit / Remove** on its page).
+
+## What gets collected
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| CPU usage (total + per core), load | ✅ | ✅ | ✅ |
+| CPU clocks per core | ✅ cpufreq | ✅ with LHM¹, otherwise effective clock | ✅ powermetrics |
+| CPU temp | ✅ hwmon (coretemp/k10temp/zenpower/Pi) | ✅ with LHM¹, otherwise ACPI zones | Intel ✅ / Apple Silicon ✗² |
+| CPU package power | ✅ RAPL | ✅ with LHM¹ | ✅ powermetrics |
+| All hwmon sensors (fans, voltages, currents, powers) | ✅ | ✅ with LHM¹ | partial |
+| NVIDIA GPU (load, VRAM, temp, power, clocks, fan) | ✅ nvidia-smi | ✅ nvidia-smi | — |
+| AMD GPU | ✅ amdgpu sysfs | ✅ with LHM¹ | — |
+| Apple / Intel iGPU | — | ✅ with LHM¹ | ✅ load, power, clock |
+| RAM, swap, volumes, disk I/O, network per interface | ✅ | ✅ | ✅ |
+| Disk temps | ✅ NVMe/drivetemp, plus `smartctl` if installed | ✅ with LHM¹ or `smartctl` | `smartctl` if installed |
+| Drive health (SMART: power-on hours, cycles, bad sectors, wear, TB written) | ✅ needs `smartctl` (bundled in the Docker mode) | ✅ needs `smartctl` | ✅ needs `smartctl` |
+| Docker containers (CPU, mem, net, block I/O) | ✅ | ✅ Docker Desktop | ✅ |
+| Proxmox VMs + LXCs (CPU, mem, disk, net, disk I/O) | ✅ auto-detected via `pvesh` | — | — |
+
+¹ **Windows:** Windows has no built-in API for most hardware sensors. For the full HWMonitor-style readout, run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) and turn on **Options → Remote Web Server** (port 8085). Nazgûl finds it automatically, or reads its WMI provider. You can set it to start minimized with Windows.
+
+² Apple Silicon has no public temperature API. Power, clocks and GPU load are still shown.
+
+The Min/Max columns in the sensor tables are tracked by Sauron from the time it starts.
+
+## Resource use
+
+- The agent caps itself with a 40 MB Go soft memory limit and aggressive GC. Measured on a typical 8-core desktop at the fastest 0.5 s rate: about 28 MB of RAM and 1.25% of one core, which is under 0.1% of the whole CPU.
+- The fast loop (CPU, RAM, disk, network, sysfs sensors) runs at Sauron's refresh rate, from 0.5 s to 5 s. Slower collectors run less often: nvidia-smi every 2 s or more, Docker every 5 s or more, Proxmox every 10 s, SMART every 60 s. On Windows, WMI is sampled at most every 3 s.
+- If Sauron hasn't polled for 60 s, the agent switches to idle mode and collects only every 15 s.
+- Disks in standby are never woken up for SMART reads.
+
+## Security
+
+- Agents reject any request that doesn't carry the token (`Authorization: Bearer …`).
+- Agent traffic is plain HTTP. Keep it on Tailscale or your LAN, and don't expose port 9877 to the internet.
+- Set `PASSWORD` if other people can reach the Sauron dashboard, because the dashboard shows the token.
+
+## Agent CLI
+
+```
+nazgul run       [--port 9877] [--token T] [--interval 2s] [--bind 0.0.0.0]
+nazgul install   [same flags]        # register the boot service
+nazgul uninstall | start | stop | restart | status | version
+```
+Raw data: `curl -H "Authorization: Bearer TOKEN" http://host:9877/api/v1/stats`
+
+## Project layout
+
+```
+cmd/nazgul/        agent (collectors per OS: sensors_linux/windows/darwin.go, docker, proxmox, nvidia, smart)
+cmd/sauron/        server, with web/ (dashboard) and scripts/ (installers) embedded in the binary
+internal/model/    JSON types shared by both
+Dockerfile         builds Sauron + Nazgûl for 9 OS/arch targets
+```

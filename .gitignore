@@ -1,0 +1,6 @@
+data/
+dist/
+*.exe
+/sauron
+/nazgul
+.claude/

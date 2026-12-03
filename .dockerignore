@@ -1,0 +1,4 @@
+data/
+dist/
+*.md
+.git/
