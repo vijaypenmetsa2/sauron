@@ -279,7 +279,8 @@ func (a *apiHandler) register(w http.ResponseWriter, r *http.Request) {
 	}
 	json.NewDecoder(r.Body).Decode(&req)
 	ip := strings.TrimSpace(req.IP)
-	if net.ParseIP(ip) == nil {
+	reported := net.ParseIP(ip) != nil // the agent told us its address (vs. us guessing)
+	if !reported {
 		ip = clientIP(r)
 	}
 	if req.Port == 0 {
@@ -290,9 +291,21 @@ func (a *apiHandler) register(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = ip
 	}
+	// Already known at this address: nothing to do (keep the name the user chose).
 	if ex := a.st.findByAddress(addr); ex != nil {
-		a.st.update(ex.ID, name, "")
-		writeJSON(w, 200, map[string]string{"id": ex.ID, "address": addr, "status": "updated"})
+		writeJSON(w, 200, map[string]string{"id": ex.ID, "address": addr, "status": "exists"})
+		return
+	}
+	// Same machine name already listed: don't add a duplicate tab. Only move it
+	// when the agent reported its own address and the old one isn't working; a
+	// guessed source IP can be a Docker gateway, so never trust it to move a node.
+	if ex, online := a.st.findByName(name); ex != nil {
+		if online || !reported {
+			writeJSON(w, 200, map[string]string{"id": ex.ID, "address": ex.Address, "status": "exists"})
+			return
+		}
+		a.st.update(ex.ID, "", addr)
+		writeJSON(w, 200, map[string]string{"id": ex.ID, "address": addr, "status": "moved"})
 		return
 	}
 	n := a.st.add(name, addr)

@@ -45,11 +45,14 @@ fi
 
 if [ "$REGISTER" = 1 ]; then
   [ -n "$NAME" ] || NAME=$(cat "${NAZGUL_HOST_ROOT:-}/etc/hostname" 2>/dev/null || hostname)
-  # Sauron sees our source IP; on a host-network container that's the NAS's own address
-  # (its Tailscale IP when Sauron is reached over Tailscale).
+  # We share the host's network, so its Tailscale address (100.64.0.0/10) is
+  # visible on our interfaces. Without it Sauron has to guess from the request's
+  # source IP, which can be a Docker gateway on Sauron's side (e.g. 172.x.0.1).
+  IP=$(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 \
+    | grep -E '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.' | head -n1)
   wget -qO- --header="Authorization: Bearer $TOKEN" --header="Content-Type: application/json" \
-    --post-data="{\"name\":\"$NAME\",\"port\":$PORT}" "$SAURON/api/register" >/dev/null 2>&1 \
-    && echo ">> Registered with Sauron as '$NAME'" \
+    --post-data="{\"name\":\"$NAME\",\"ip\":\"$IP\",\"port\":$PORT}" "$SAURON/api/register" >/dev/null 2>&1 \
+    && echo ">> Registered with Sauron as '$NAME' ${IP:+($IP)}" \
     || echo "!! Could not register automatically - add this machine in the Sauron UI instead."
 fi
 

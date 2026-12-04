@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -164,6 +165,21 @@ func (s *store) findByAddress(addr string) *nodeState {
 		}
 	}
 	return nil
+}
+
+// findByName returns the node with this name (case-insensitive) and whether it's online.
+func (s *store) findByName(name string) (*nodeState, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, n := range s.nodes {
+		n.mu.RLock()
+		match, online := strings.EqualFold(n.Name, name), n.online
+		n.mu.RUnlock()
+		if match {
+			return n, online
+		}
+	}
+	return nil, false
 }
 
 func newID() string {
