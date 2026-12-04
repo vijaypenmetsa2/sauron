@@ -50,7 +50,8 @@ function ago(ms) {
   if (s < 86400) return Math.round(s / 3600) + 'h ago';
   return Math.round(s / 86400) + 'd ago';
 }
-const tempCls = (v) => (!isNum(v) ? 'dim' : v >= 85 ? 'hot' : v >= 70 ? 'warm' : 'cool');
+// Normal temperatures stay neutral; colour only flags warm (70°C+) and hot (85°C+).
+const tempCls = (v) => (!isNum(v) ? 'dim' : v >= 85 ? 'hot' : v >= 70 ? 'warm' : '');
 const loadColor = (v) => (v >= 90 ? 'var(--hot)' : v >= 70 ? 'var(--warn)' : 'var(--accent)');
 const barCls = (v) => (v >= 90 ? 'hot' : v >= 75 ? 'warn' : '');
 const bar = (pct, cls = '') => `<div class="bar ${cls || barCls(pct)}"><i style="width:${Math.max(0, Math.min(100, pct || 0))}%"></i></div>`;
@@ -149,11 +150,11 @@ function gauge(v, label, sub, color) {
   return `<div class="gauge">
     <svg width="84" height="76" viewBox="0 0 84 76">
       <g transform="rotate(135 42 42)">
-        <circle cx="42" cy="42" r="${r}" fill="none" stroke="var(--line)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c * arc} ${c}"/>
-        <circle cx="42" cy="42" r="${r}" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round"
+        <circle cx="42" cy="42" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${c * arc} ${c}"/>
+        <circle cx="42" cy="42" r="${r}" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round"
           stroke-dasharray="${(c * arc * pct) / 100} ${c}" style="transition:stroke-dasharray .5s"/>
       </g>
-      <text x="42" y="47" text-anchor="middle" fill="var(--text)" font-size="17" font-weight="650" style="font-variant-numeric:tabular-nums">${isNum(v) ? Math.round(v) + '%' : '—'}</text>
+      <text x="42" y="47" text-anchor="middle" fill="var(--text)" font-size="18" font-weight="600" letter-spacing="-0.3" style="font-variant-numeric:tabular-nums">${isNum(v) ? Math.round(v) + '%' : '—'}</text>
     </svg>
     <div class="g-label">${label}</div>
     <div class="g-sub">${sub || '&nbsp;'}</div>
@@ -400,8 +401,8 @@ function nodeCard(n) {
       ${n.docker ? `<span class="badge accent">🐳 ${n.docker[0]}/${n.docker[1]} containers</span>` : ''}
       ${n.proxmox ? `<span class="badge accent">▣ ${n.proxmox[0]}/${n.proxmox[1]} guests</span>` : ''}
       ${(n.gpus || []).length > 1 ? `<span class="badge">${n.gpus.length} GPUs</span>` : ''}
-      ${n.drives ? `<span class="badge ${n.drives[1] ? '' : 'accent'}" ${n.drives[1] ? 'style="color:var(--hot);border-color:var(--hot)"' : ''}>${n.drives[1] ? '⚠ ' + n.drives[1] + ' of ' + n.drives[0] + (n.drives[0] === 1 ? ' drive' : ' drives') + ' failing' : '✓ ' + n.drives[0] + (n.drives[0] === 1 ? ' drive' : ' drives') + ' healthy'}</span>` : ''}
-      ${outdated(n.version) ? `<span class="badge" style="color:var(--warn);border-color:rgba(255,197,61,.4)">⬆ update available</span>` : ''}
+      ${n.drives ? `<span class="badge ${n.drives[1] ? 'bad' : 'good'}">${n.drives[1] ? '⚠ ' + n.drives[1] + ' of ' + n.drives[0] + (n.drives[0] === 1 ? ' drive' : ' drives') + ' failing' : '✓ ' + n.drives[0] + (n.drives[0] === 1 ? ' drive' : ' drives') + ' healthy'}</span>` : ''}
+      ${outdated(n.version) ? `<span class="badge warn">⬆ update available</span>` : ''}
       <span class="badge">${n.cpu.threads} threads</span>
     </div>
     ${!n.online && n.error ? `<div class="err">${esc(n.error)}</div>` : ''}
