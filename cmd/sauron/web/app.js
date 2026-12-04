@@ -78,11 +78,12 @@ function wallFor(nodeId) {
 const hostOf = (n) => (n?.parentId ? S.nodes.find((p) => p.id === n.parentId) || null : null);
 const guestsOf = (id) => S.nodes.filter((n) => n.parentId === id);
 // Hosts first, each followed by its VMs (so VM cards sit next to their host).
-function orderedNodes() {
+function orderedNodes(order) {
   const out = [];
-  for (const n of S.nodes) {
+  const list = order ? sortBy(S.nodes, order) : S.nodes;
+  for (const n of list) {
     if (hostOf(n)) continue;
-    out.push(n, ...guestsOf(n.id));
+    out.push(n, ...(order ? sortBy(guestsOf(n.id), order) : guestsOf(n.id)));
   }
   return out;
 }
@@ -348,10 +349,15 @@ function renderOverview() {
   ].filter(Boolean);
 
   let h = S.editing ? `<div class="edit-banner">Drag tiles to rearrange them within their section. Press <b>✓</b> (top right) to save, or <b>Esc</b> to cancel.</div>` : '';
-  h += `<div class="grid summary" data-sort-group="summary">${sortBy(tiles, S.layout.summary).map((t) => t.html).join('')}</div>`;
+  const lay = activeLayout();
+  h += `<div class="grid summary" data-sort-group="summary">${sortBy(tiles, lay.summary).map((t) => t.html).join('')}</div>`;
   h += plugTiles();
-  h += `<div class="grid nodes" data-sort-group="nodes">${orderedNodes().map(nodeCard).join('')}</div>`;
+  h += `<div class="grid nodes" data-sort-group="nodes">${orderedNodes(lay.nodes).map(nodeCard).join('')}</div>`;
   view.innerHTML = h;
+  drawOverviewSparks();
+}
+
+function drawOverviewSparks() {
   for (const n of S.nodes) { const cv = $(`#spark-${n.id}`); if (cv) drawSpark(cv, n.spark || []); }
   for (const p of S.plugs || []) { const cv = $(`#pspark-${p.id}`); if (cv) drawPowerSpark(cv, p.spark || []); }
 }
@@ -894,7 +900,7 @@ function sortBy(items, order) {
 
 // One tile per plug, sharing the row (1 = full width … 4 per row), with a live power graph.
 function plugTiles() {
-  const ps = sortBy(S.plugs || [], S.layout.plugs);
+  const ps = sortBy(S.plugs || [], activeLayout().plugs);
   if (!ps.length) return '';
   const nodeName = (id) => S.nodes.find((n) => n.id === id)?.name;
   return `<div class="plug-tiles" data-sort-group="plugs">${ps.map((p) => {
@@ -1034,14 +1040,29 @@ function setEditButton() {
   b.title = S.editing ? 'Save layout' : 'Rearrange the overview';
   document.body.classList.toggle('editing', S.editing);
 }
-function stopEditing() { S.editing = false; setEditButton(); renderOverview(); }
+// While editing, the arrangement on screen is a draft; every redraw uses it,
+// so nothing (a resize, a refresh) can put tiles back before you save.
+const activeLayout = () => (S.editing && S.draft ? S.draft : { summary: S.layout.summary, plugs: S.layout.plugs, nodes: null });
+function captureDraft() {
+  if (!S.draft) return;
+  for (const g of ['summary', 'plugs', 'nodes']) {
+    const shown = domOrder(g);
+    if (shown.length) S.draft[g] = merged(shown, S.draft[g]);
+  }
+}
+function stopEditing() {
+  S.editing = false; S.draft = null; setEditButton();
+  if (S.route.page === 'overview') renderOverview();
+}
 const domOrder = (group) => $$(`[data-sort-group="${group}"] > [data-sort-item]`).map((e) => e.dataset.sortItem);
 // New order for what's on screen, keeping ids that aren't shown right now at the end.
 const merged = (shown, prev) => [...shown, ...(prev || []).filter((id) => !shown.includes(id))];
 
 async function saveLayout() {
-  const layout = { summary: merged(domOrder('summary'), S.layout.summary), plugs: merged(domOrder('plugs'), S.layout.plugs) };
-  const nodes = merged(domOrder('nodes'), S.nodes.map((n) => n.id));
+  captureDraft();
+  const d = S.draft || {};
+  const layout = { summary: merged(domOrder('summary'), d.summary || S.layout.summary), plugs: merged(domOrder('plugs'), d.plugs || S.layout.plugs) };
+  const nodes = merged(domOrder('nodes'), d.nodes || S.nodes.map((n) => n.id));
   try {
     S.layout = await api('/api/layout', { method: 'PUT', body: JSON.stringify(layout) });
     await api('/api/nodes/order', { method: 'POST', body: JSON.stringify(nodes) });
@@ -1054,7 +1075,9 @@ async function saveLayout() {
 $('#btn-edit').onclick = async () => {
   if (!S.editing) {
     if (S.route.page !== 'overview') location.hash = '#/';
-    S.editing = true; setEditButton(); renderOverview();
+    S.editing = true;
+    S.draft = { summary: S.layout.summary || [], plugs: S.layout.plugs || [], nodes: S.nodes.map((n) => n.id) };
+    setEditButton(); renderOverview();
     return;
   }
   await saveLayout();
@@ -1080,6 +1103,7 @@ view.addEventListener('pointermove', (e) => {
   if (!over || over === drag.item || over.parentElement !== drag.group) return;
   const items = [...drag.group.children];
   if (items.indexOf(drag.item) < items.indexOf(over)) over.after(drag.item); else over.before(drag.item);
+  captureDraft();
 });
 const endDrag = () => { if (drag) { drag.item.classList.remove('dragging'); drag = null; } };
 view.addEventListener('pointerup', endDrag);
@@ -1129,7 +1153,11 @@ async function tick() {
   }
 }
 
-window.addEventListener('resize', () => { if (S.route.page === 'node') drawCharts(); else renderOverview(); });
+window.addEventListener('resize', () => {
+  if (S.route.page === 'node') drawCharts();
+  else if (S.editing) drawOverviewSparks(); // don't rebuild (and drop a drag in progress) while arranging
+  else renderOverview();
+});
 
 (async function init() {
   S.range = +localStorage.getItem('range') || S.range;
