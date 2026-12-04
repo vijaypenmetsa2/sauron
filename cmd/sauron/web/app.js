@@ -71,6 +71,19 @@ function wallFor(nodeId) {
   const sum = (k) => ps.reduce((a, p) => a + (isNum(p[k]) ? p[k] : 0), 0);
   return { w: sum('powerW'), today: sum('todayWh'), month: sum('monthWh') };
 }
+// VMs: a node with parentId runs on another node; its resources are already
+// part of the host's, so totals skip it.
+const hostOf = (n) => (n?.parentId ? S.nodes.find((p) => p.id === n.parentId) || null : null);
+const guestsOf = (id) => S.nodes.filter((n) => n.parentId === id);
+// Hosts first, each followed by its VMs (so VM cards sit next to their host).
+function orderedNodes() {
+  const out = [];
+  for (const n of S.nodes) {
+    if (hostOf(n)) continue;
+    out.push(n, ...guestsOf(n.id));
+  }
+  return out;
+}
 const outdated = (ver) => ver && S.cfg && S.cfg.version && ver !== S.cfg.version;
 
 /* ---------------- api ---------------- */
@@ -108,7 +121,7 @@ function renderTabs() {
   for (const n of S.nodes) {
     const t = n.cpu ? `<span class="mini num">${Math.round(n.cpu.usage)}%</span>` : '';
     h += `<a class="tab ${active === n.id ? 'active' : ''}" href="#/node/${n.id}" draggable="true" data-id="${n.id}">
-      <span class="dot ${n.online ? 'on' : 'off'}"></span>${esc(n.name)}${t}</a>`;
+      <span class="dot ${n.online ? 'on' : 'off'}"></span>${esc(n.name)}${hostOf(n) ? '<span class="mini vm-mini">VM</span>' : ''}${t}</a>`;
   }
   tabs.innerHTML = h;
 }
@@ -286,19 +299,23 @@ function emptyState() {
 function renderOverview() {
   if (!S.nodes.length) { view.innerHTML = emptyState(); return; }
   const on = S.nodes.filter((n) => n.online && n.cpu);
-  const avgCpu = on.length ? on.reduce((a, n) => a + n.cpu.usage, 0) / on.length : null;
-  const memU = on.reduce((a, n) => a + n.memory.used, 0), memT = on.reduce((a, n) => a + n.memory.total, 0);
-  const rx = on.reduce((a, n) => a + n.net.rxBps, 0), tx = on.reduce((a, n) => a + n.net.txBps, 0);
+  // Totals use physical machines only: a VM's RAM, CPU and traffic are already inside its host's numbers.
+  const phys = on.filter((n) => !hostOf(n));
+  const vms = on.length - phys.length;
+  const avgCpu = phys.length ? phys.reduce((a, n) => a + n.cpu.usage, 0) / phys.length : null;
+  const memU = phys.reduce((a, n) => a + n.memory.used, 0), memT = phys.reduce((a, n) => a + n.memory.total, 0);
+  const rx = phys.reduce((a, n) => a + n.net.rxBps, 0), tx = phys.reduce((a, n) => a + n.net.txBps, 0);
+  const vmNote = vms ? `${vms} VM${vms > 1 ? 's' : ''} counted in ${vms > 1 ? 'their hosts' : 'its host'}` : '';
   let hottest = null;
   for (const n of on) {
     const cands = [['CPU', n.cpu.tempC], ...(n.gpus || []).map((g) => ['GPU', g.tempC]), ...(n.diskTemps || []).map((d) => ['Disk', d.tempC])];
     for (const [what, v] of cands) if (isNum(v) && (!hottest || v > hottest.v)) hottest = { v, what, name: n.name };
   }
-  const power = on.reduce((a, n) => a + (n.cpu.powerW || 0) + (n.gpus || []).reduce((b, g) => b + (g.powerW || 0), 0), 0);
+  const power = phys.reduce((a, n) => a + (n.cpu.powerW || 0) + (n.gpus || []).reduce((b, g) => b + (g.powerW || 0), 0), 0);
 
   let h = `<div class="grid summary">
-    <div class="card stat"><div class="label">Nazgûl online</div><div class="value">${on.length}<small>/ ${S.nodes.length}</small></div><div class="sub">${S.nodes.length - on.length ? S.nodes.length - on.length + ' unreachable' : 'all accounted for'}</div></div>
-    <div class="card stat"><div class="label">Average CPU</div><div class="value">${fmtPct(avgCpu)}</div><div class="sub">${on.reduce((a, n) => a + (n.cpu.threads || 0), 0)} threads total</div></div>
+    <div class="card stat"><div class="label">Nazgûl online</div><div class="value">${on.length}<small>/ ${S.nodes.length}</small></div><div class="sub">${[S.nodes.length - on.length ? S.nodes.length - on.length + ' unreachable' : vms ? '' : 'all accounted for', vmNote].filter(Boolean).join(' · ')}</div></div>
+    <div class="card stat"><div class="label">Average CPU</div><div class="value">${fmtPct(avgCpu)}</div><div class="sub">${phys.reduce((a, n) => a + (n.cpu.threads || 0), 0)} threads total</div></div>
     <div class="card stat"><div class="label">Memory</div><div class="value">${memT ? Math.round((memU / memT) * 100) : '—'}<small>%</small></div><div class="sub">${fmtBytes(memU)} / ${fmtBytes(memT)}</div></div>
     <div class="card stat"><div class="label">Network ↓ / ↑</div><div class="value" style="font-size:19px">${fmtRate(rx)}</div><div class="sub">↑ ${fmtRate(tx)}</div></div>
     ${hottest ? `<div class="card stat"><div class="label">Hottest</div><div class="value ${tempCls(hottest.v)}">${fmtTemp(hottest.v)}</div><div class="sub">${esc(hottest.name)} · ${hottest.what}</div></div>` : ''}
@@ -306,7 +323,7 @@ function renderOverview() {
     ${power ? `<div class="card stat"><div class="label">Measured power</div><div class="value">${Math.round(power)}<small>W</small></div><div class="sub">CPU + GPU packages</div></div>` : ''}
   </div>${plugStrip()}<div class="grid nodes">`;
 
-  for (const n of S.nodes) h += nodeCard(n);
+  for (const n of orderedNodes()) h += nodeCard(n);
   h += '</div>';
   view.innerHTML = h;
   for (const n of S.nodes) { const cv = $(`#spark-${n.id}`); if (cv) drawSpark(cv, n.spark || []); }
@@ -325,10 +342,10 @@ function nodeCard(n) {
   const gpuGauge = g
     ? gauge(g.usage, 'GPU', g.tempC != null ? `<span class="${tempCls(g.tempC)}">${fmtTemp(g.tempC)}</span>` : '', 'var(--c3)')
     : n.memory.swapTotal ? gauge((n.memory.swapUsed / n.memory.swapTotal) * 100, 'Swap', fmtBytes(n.memory.swapUsed), 'var(--c3)') : '';
-  return `<a class="card node-card ${n.online ? '' : 'offline'}" href="#/node/${n.id}">
+  return `<a class="card node-card ${n.online ? '' : 'offline'} ${hostOf(n) ? 'guest' : ''}" href="#/node/${n.id}">
     <div class="nc-head">
       <span class="dot ${n.online ? 'on' : 'off'}"></span>
-      <div><div class="name">${esc(n.name)}</div><div class="os">${esc(osName(n.host))} · ${esc(n.host?.arch || '')}</div></div>
+      <div><div class="name">${esc(n.name)}</div><div class="os">${hostOf(n) ? `<span class="vm-tag">VM${n.vmid ? ' ' + n.vmid : ''} on ${esc(hostOf(n).name)}</span> · ` : ''}${esc(osName(n.host))} · ${esc(n.host?.arch || '')}</div></div>
       <div class="up">up ${fmtUptime(n.host?.uptime)}<br>${n.online ? n.latencyMs + ' ms' : 'offline · ' + ago(n.lastSeen)}</div>
     </div>
     <div class="gauges">
@@ -454,6 +471,8 @@ function renderDetail() {
     <h1>${esc(n.name)}</h1>
     <div class="meta">
       <span>${esc(n.address)}</span>
+      ${hostOf(n) ? `<span class="vm-tag">VM${n.vmid ? ' ' + n.vmid : ''} on <a href="#/node/${hostOf(n).id}">${esc(hostOf(n).name)}</a></span>` : ''}
+      ${guestsOf(n.id).length ? `<span>${guestsOf(n.id).length} VM${guestsOf(n.id).length > 1 ? 's' : ''} with Nazgûl</span>` : ''}
       ${st ? `<span>${esc(osName(h))} · ${esc(h.arch)}</span><span>Kernel ${esc(h.kernel)}</span><span>Up ${fmtUptime(h.uptime)}</span><span>${h.procs} processes</span><span>Nazgûl v${esc(st.version)}${outdated(st.version) ? ` · <a href="#" onclick="openUpdate();return false" style="color:var(--warn)">update to v${esc(S.cfg.version)}</a>` : ''}</span>` : ''}
       <span>${D.online ? D.latencyMs + ' ms' : '<span class="hot">offline</span> · last seen ' + ago(D.lastSeen)}</span>
     </div>
@@ -637,7 +656,10 @@ function renderPve() {
     const mp = g.maxmem ? (g.mem / g.maxmem) * 100 : 0;
     return `<tr>
       <td class="num">${g.vmid}</td>
-      <td class="chip-name">${esc(g.name)}</td>
+      <td class="chip-name">${(() => {
+        const linked = S.nodes.find((x) => x.parentId === S.detail.node.id && x.vmid === g.vmid);
+        return linked ? `<a href="#/node/${linked.id}" title="Open its Nazgûl">${esc(g.name)}</a> <span class="badge accent">Nazgûl</span>` : esc(g.name);
+      })()}</td>
       <td><span class="badge">${g.type === 'lxc' ? 'LXC' : 'VM'}</span></td>
       <td><span class="state"><span class="dot ${on ? 'on' : 'off'}"></span>${esc(g.status)}</span></td>
       <td>${on ? `${bar(g.cpu)}<span class="num">${fmtPct(g.cpu)}</span> <span class="sub-text">of ${g.maxcpu}</span>` : '—'}</td>
@@ -901,14 +923,55 @@ function openSettings() {
     <div class="help" style="margin-top:12px"><p class="dim">Sauron v${esc(S.cfg.version)} · refreshing every ${S.cfg.pollMs / 1000}s (change it top-right) · ${S.cfg.historyMin || 60} min of history</p></div>`);
 }
 
-window.openEdit = () => {
+// Proxmox guests of a host, fetched from its latest stats.
+async function guestList(hostId) {
+  if (!hostId) return [];
+  try { return (await api('/api/nodes/' + hostId)).stats?.proxmox?.guests || []; } catch { return []; }
+}
+
+// Find a Proxmox guest whose name matches this node's name or hostname.
+async function suggestHost(n, hostname) {
+  const names = [n.name, hostname].filter(Boolean).map((x) => x.toLowerCase());
+  for (const h of S.nodes.filter((x) => x.id !== n.id && !x.parentId && x.proxmox)) {
+    const g = (await guestList(h.id)).find((g) => names.includes((g.name || '').toLowerCase()));
+    if (g) return { hostId: h.id, vmid: g.vmid };
+  }
+  return null;
+}
+
+window.openEdit = async () => {
   const n = S.detail?.node; if (!n) return;
+  const hosts = S.nodes.filter((x) => x.id !== n.id && !x.parentId && !guestsOf(n.id).length);
   openModal('Edit Nazgûl', `<div class="field"><label>Name</label><input id="ed-name" value="${esc(n.name)}"></div>
     <div class="field"><label>Address</label><input id="ed-addr" value="${esc(n.address)}"></div>
+    <div class="row">
+      <div class="field" style="flex:1"><label>Runs on</label><select class="search" style="width:100%;padding:9px 12px" id="ed-parent">
+        <option value="">— its own physical machine —</option>${hosts.map((h) => `<option value="${h.id}">${esc(h.name)}</option>`).join('')}</select></div>
+      <div class="field" style="flex:1"><label>Proxmox VM / container</label><select class="search" style="width:100%;padding:9px 12px" id="ed-vmid"><option value="0">— not specified —</option></select></div>
+    </div>
+    <div class="help" id="ed-hint"><p class="dim">Set "Runs on" for a Nazgûl inside a VM, so its RAM, CPU and network aren't counted twice in the overview totals.</p></div>
     <div class="row end"><button class="btn" data-close>Cancel</button><button class="btn primary" id="ed-go">Save</button></div>`);
+  const fillVMs = async (hostId, sel) => {
+    const gs = await guestList(hostId);
+    // Keep a saved VM ID even if the host isn't reporting it right now (offline, no Proxmox data).
+    if (sel && !gs.some((g) => g.vmid === sel)) gs.unshift({ vmid: sel, name: 'not seen right now', type: 'qemu' });
+    $('#ed-vmid').innerHTML = '<option value="0">— not specified —</option>' + gs.map((g) => `<option value="${g.vmid}" ${g.vmid === sel ? 'selected' : ''}>${g.vmid} · ${esc(g.name)} (${g.type === 'lxc' ? 'LXC' : 'VM'})</option>`).join('');
+  };
+  $('#ed-parent').onchange = () => fillVMs($('#ed-parent').value, 0);
+  if (n.parentId) {
+    $('#ed-parent').value = n.parentId;
+    fillVMs(n.parentId, n.vmid);
+  } else if (hosts.length) {
+    const s = await suggestHost(n, S.detail?.stats?.host?.hostname);
+    if (s && $('#ed-parent')) {
+      $('#ed-parent').value = s.hostId;
+      await fillVMs(s.hostId, s.vmid);
+      $('#ed-hint').innerHTML = `<div class="notes">Looks like VM ${s.vmid} on ${esc(S.nodes.find((x) => x.id === s.hostId).name)} (matched by name). Save to link it, or choose "its own physical machine".</div>`;
+    }
+  }
   $('#ed-go').onclick = async () => {
     try {
-      await api('/api/nodes/' + n.id, { method: 'PUT', body: JSON.stringify({ name: $('#ed-name').value, address: $('#ed-addr').value }) });
+      await api('/api/nodes/' + n.id, { method: 'PUT', body: JSON.stringify({ name: $('#ed-name').value, address: $('#ed-addr').value, parentId: $('#ed-parent').value, vmid: +$('#ed-vmid').value }) });
       closeModal(); toast('Saved'); S.hist = []; S.lastT = 0; tick();
     } catch (e) { toast(e.message); }
   };

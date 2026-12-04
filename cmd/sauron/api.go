@@ -179,8 +179,10 @@ func normalizeAddr(addr string) string {
 }
 
 type nodeReq struct {
-	Name    string `json:"name"`
-	Address string `json:"address"`
+	Name     string  `json:"name"`
+	Address  string  `json:"address"`
+	ParentID *string `json:"parentId"` // nil = leave unchanged, "" = not a VM
+	VMID     int     `json:"vmid"`
 }
 
 func (a *apiHandler) addNode(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +219,14 @@ func (a *apiHandler) updateNode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]string{"error": "not found"})
 		return
 	}
+	if req.ParentID != nil {
+		if err := a.st.setParent(n.ID, *req.ParentID, req.VMID); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	n.mu.RLock()
+	defer n.mu.RUnlock()
 	writeJSON(w, 200, n.Node)
 }
 

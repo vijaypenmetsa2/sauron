@@ -120,6 +120,14 @@ After that, remove the node in the dashboard (**Edit / Remove** on its page).
 
 The Min/Max columns in the sensor tables are tracked by Sauron from the time it starts.
 
+## VMs: link a Nazgûl to its host
+
+If you run a Nazgûl inside a VM or LXC, open that machine's page → **Edit** and set **Runs on** to its host. You can also pick which Proxmox VM it is; Sauron pre-fills this when the VM's name matches a guest on a Proxmox host.
+
+- The VM keeps its own tab and card, tagged "VM 104 on proxmox-host" and placed next to its host.
+- Overview totals (memory, average CPU, threads, network, power) count physical machines only, so a VM's resources aren't counted twice.
+- On the host's page, that guest's row in the Proxmox table links to the VM's Nazgûl.
+
 ## Wall power: Tapo smart plugs
 
 Sauron can read TP-Link Tapo energy-monitoring plugs (P110, P115, P110M) directly on your network. No cloud, and no agent needed on the plug.

@@ -23,6 +23,10 @@ type Node struct {
 	Name    string `json:"name"`
 	Address string `json:"address"` // host:port
 	AddedAt int64  `json:"addedAt"`
+	// A Nazgul inside a VM/container points at the machine it runs on, so
+	// its RAM/CPU/network aren't counted twice in totals.
+	ParentID string `json:"parentId,omitempty"`
+	VMID     int    `json:"vmid,omitempty"` // Proxmox guest ID on the parent, if known
 }
 
 // Point is one history sample (short keys keep payloads small).
@@ -230,6 +234,44 @@ func (s *store) update(id, name, addr string) *nodeState {
 	return nil
 }
 
+// setParent marks a node as a guest running on parentID ("" = a physical machine).
+func (s *store) setParent(id, parentID string, vmid int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	byID := map[string]*nodeState{}
+	for _, n := range s.nodes {
+		byID[n.ID] = n
+	}
+	n := byID[id]
+	if n == nil {
+		return fmt.Errorf("not found")
+	}
+	if parentID != "" {
+		if parentID == id {
+			return fmt.Errorf("A machine can't run on itself.")
+		}
+		p := byID[parentID]
+		if p == nil {
+			return fmt.Errorf("Host not found.")
+		}
+		if p.ParentID != "" {
+			return fmt.Errorf("%s is itself a VM; pick the physical host.", p.Name)
+		}
+		for _, c := range s.nodes {
+			if c.ParentID == id {
+				return fmt.Errorf("%s has VMs linked to it, so it can't be a VM itself.", n.Name)
+			}
+		}
+	} else {
+		vmid = 0
+	}
+	n.mu.Lock()
+	n.ParentID, n.VMID = parentID, vmid
+	n.mu.Unlock()
+	s.saveLocked()
+	return nil
+}
+
 func (s *store) remove(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -239,6 +281,13 @@ func (s *store) remove(id string) bool {
 				n.cancel()
 			}
 			s.nodes = append(s.nodes[:i], s.nodes[i+1:]...)
+			for _, c := range s.nodes { // its VMs become standalone machines
+				if c.ParentID == id {
+					c.mu.Lock()
+					c.ParentID, c.VMID = "", 0
+					c.mu.Unlock()
+				}
+			}
 			s.saveLocked()
 			return true
 		}

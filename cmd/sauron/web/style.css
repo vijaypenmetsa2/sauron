@@ -254,6 +254,10 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .login-btn:disabled { opacity: .6; cursor: wait; }
 .login-err { color: var(--hot); font-size: 13px; margin: 2px 0 10px; text-align: left; }
 .wall { color: var(--c4); }
+.vm-tag { color: var(--c3); font-weight: 600; }
+.vm-tag a { color: inherit; text-decoration: underline; }
+.mini.vm-mini { color: var(--c3); border: 1px solid rgba(185, 140, 255, .4); border-radius: 5px; padding: 0 4px; font-size: 10px; }
+.node-card.guest { border-left: 3px solid rgba(185, 140, 255, .55); }
 .plug-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; }
 .plug-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; padding: 7px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
 .plug-chip.off { opacity: .6; }
