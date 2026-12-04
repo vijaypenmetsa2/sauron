@@ -343,7 +343,8 @@ function renderOverview() {
     power && stat('power', 'Measured power', `${Math.round(power)}<small>W</small>`, 'CPU + GPU packages'),
   ].filter(Boolean);
 
-  let h = S.editing ? `<div class="edit-banner">Drag tiles to rearrange them within their section. Press <b>✓</b> (top right) to save, or <b>Esc</b> to cancel.</div>` : '';
+  let h = S.editing ? '' : alertBanner();
+  h += S.editing ? `<div class="edit-banner">Drag tiles to rearrange them within their section. Press <b>✓</b> (top right) to save, or <b>Esc</b> to cancel.</div>` : '';
   const lay = activeLayout();
   h += `<div class="grid summary" data-sort-group="summary">${sortBy(tiles, lay.summary).map((t) => t.html).join('')}</div>`;
   h += plugTiles();
@@ -402,6 +403,7 @@ function nodeCard(n) {
       ${n.proxmox ? `<span class="badge accent">▣ ${n.proxmox[0]}/${n.proxmox[1]} guests</span>` : ''}
       ${(n.gpus || []).length > 1 ? `<span class="badge">${n.gpus.length} GPUs</span>` : ''}
       ${n.drives ? `<span class="badge ${n.drives[1] ? 'bad' : 'good'}">${n.drives[1] ? '⚠ ' + n.drives[1] + ' of ' + n.drives[0] + (n.drives[0] === 1 ? ' drive' : ' drives') + ' failing' : '✓ ' + n.drives[0] + (n.drives[0] === 1 ? ' drive' : ' drives') + ' healthy'}</span>` : ''}
+      ${alertsFor(n.id).length ? `<span class="badge bad">⚠ ${alertsFor(n.id).length} alert${alertsFor(n.id).length > 1 ? 's' : ''}</span>` : ''}
       ${outdated(n.version) ? `<span class="badge warn">⬆ update available</span>` : ''}
       <span class="badge">${n.cpu.threads} threads</span>
     </div>
@@ -507,8 +509,9 @@ function renderDetail() {
     <div class="actions"><button class="btn sm" data-action="edit">Edit</button><button class="btn sm danger" data-action="remove">Remove</button></div>
   </div>`;
   const notes = [...(st?.notes || [])];
+  const nodeAlerts = alertsFor(D.node.id).map((x) => `<div class="notes bad">⚠ ${esc(ALERT_TITLE[x.kind] || x.kind)}: ${esc(x.detail)} <span class="dim">· since ${ago(x.since)}</span></div>`).join('');
   if (!D.online && D.error) notes.unshift(D.error);
-  $('#d-notes').innerHTML = notes.map((x) => `<div class="notes">${esc(x)}</div>`).join('');
+  $('#d-notes').innerHTML = nodeAlerts + notes.map((x) => `<div class="notes">${esc(x)}</div>`).join('');
   if (!st) { $('#d-tiles').innerHTML = ''; return; }
 
   const g = st.gpus?.[0];
@@ -818,7 +821,7 @@ const updateHelp = () => `<div class="help"><p><b>Update</b> a Nazgûl to this S
   <div class="help" style="margin-top:10px"><p>Windows (Administrator PowerShell):</p></div><div id="cmd-upwin"></div>
   <div class="help" style="margin-top:10px"><p>Docker / Synology (re-downloads the agent on start):</p></div><div id="cmd-updocker"></div>`;
 
-window.openUpdate = () => { openSettings(); setTimeout(() => $('#update-cmds')?.scrollIntoView({ behavior: 'smooth' }), 50); };
+window.openUpdate = () => { openSettings('general'); setTimeout(() => $('#update-cmds')?.scrollIntoView({ behavior: 'smooth' }), 50); };
 
 function openAdd() {
   openModal('Summon a Nazgûl', `${installSection(false)}
@@ -959,11 +962,110 @@ function plugsSection() {
     <div class="help"><p class="dim">Tips: give each plug a fixed IP in your router. If a plug says "login rejected", open the Tapo app → Me → Third-Party Services and turn on <b>Third-Party Compatibility</b>.</p></div>`;
 }
 
-function openSettings() {
-  openModal('Install & settings', `${accountSection()}<hr class="sep">${plugsSection()}<hr class="sep">${installSection(true)}<hr class="sep">
+/* ---------------- alerts ---------------- */
+const ALERT_TITLE = {
+  'cpu-temp': 'CPU temperature', 'gpu-temp': 'GPU temperature', 'ssd-temp': 'SSD temperature', 'hdd-temp': 'HDD temperature',
+  'drive-failed': 'Drive failing', 'bad-sectors': 'Bad sectors', 'media-errors': 'NVMe media errors', 'ssd-wear': 'SSD wear', offline: 'Machine offline',
+};
+const alertsFor = (nodeId) => (S.alertInfo?.active || []).filter((a) => a.nodeId === nodeId);
+
+function alertBanner() {
+  const act = S.alertInfo?.active || [];
+  if (!act.length) return '';
+  return `<div class="alert-banner">
+    <div class="ab-head"><b>⚠ ${act.length} active alert${act.length > 1 ? 's' : ''}</b><a href="#" data-action="alerts">Notification settings</a></div>
+    ${act.map((a) => `<div class="ab-row"><a href="#/node/${esc(a.nodeId)}"><b>${esc(a.node)}</b></a><span>${esc(ALERT_TITLE[a.kind] || a.kind)}</span><span class="muted">${esc(a.detail)}</span><span class="dim">${ago(a.since)}</span></div>`).join('')}
+  </div>`;
+}
+
+function notifySection() {
+  const A = S.alertInfo || { config: {}, active: [], history: [] };
+  const c = A.config || {};
+  const num = (id, label, v, unit, max) => `<div class="field" style="flex:1;min-width:120px"><label>${label}</label><div class="unit-input"><input id="${id}" type="number" min="0" max="${max}" step="1" value="${isNum(v) ? v : 0}"><span>${unit}</span></div></div>`;
+  const val = (id) => $('#' + id).value.trim();
+  const form = () => ({
+    emailEnabled: $('#al-on').checked, smtpHost: val('al-host'), smtpPort: +val('al-port') || 0, smtpSecurity: val('al-sec'),
+    smtpUser: val('al-user'), smtpPass: $('#al-pass').value, from: val('al-from'), to: val('al-to'),
+    cpuTempC: +val('al-cpu'), gpuTempC: +val('al-gpu'), ssdTempC: +val('al-ssd'), hddTempC: +val('al-hdd'),
+    wearPct: +val('al-wear'), offlineMin: +val('al-off'), driveCheck: $('#al-drive').checked,
+  });
+  const save = async () => {
+    await api('/api/alerts/config', { method: 'PUT', body: JSON.stringify(form()) });
+    S.alertInfo = await api('/api/alerts');
+    $('#al-pass').value = '';
+    $('#al-pass').placeholder = S.alertInfo.hasPassword ? 'saved (leave blank to keep)' : 'app password';
+  };
+  setTimeout(() => {
+    $('#al-save').onclick = async () => { try { await save(); toast('Notification settings saved'); } catch (e) { toast(e.message); } };
+    $('#al-test').onclick = async (e) => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Sending…';
+      try { await save(); await api('/api/alerts/test', { method: 'POST' }); toast('Test email sent — check your inbox'); }
+      catch (err) { toast('Test failed: ' + err.message); }
+      finally { b.disabled = false; b.textContent = 'Save & send test email'; }
+    };
+    $('#al-sec').onchange = () => {
+      const p = $('#al-port');
+      if ($('#al-sec').value === 'tls' && p.value === '587') p.value = 465;
+      if ($('#al-sec').value === 'starttls' && p.value === '465') p.value = 587;
+    };
+  });
+  const hist = (A.history || []).slice(0, 8);
+  return `<div class="help"><p><b>Email alerts</b> — Sauron checks every reading and emails you when something crosses a limit, then again when it's back to normal. One email per batch; it lists only the problems that happened.</p></div>
+    <div class="acct-status">${c.emailEnabled ? '<span class="dot on"></span>Email alerts are on' : '<span class="dot"></span>Email alerts are off (alerts still show on the dashboard)'}
+      ${A.lastSent ? `<span class="dim">· last sent ${ago(A.lastSent)}</span>` : ''}</div>
+    ${A.lastError ? `<div class="notes bad">Last email failed: ${esc(A.lastError)}</div>` : ''}
+    <label class="check"><input type="checkbox" id="al-on" ${c.emailEnabled ? 'checked' : ''}> Send alert emails</label>
+    <div class="row wrap">
+      <div class="field" style="flex:2;min-width:200px"><label>SMTP server</label><input id="al-host" placeholder="smtp.gmail.com" value="${esc(c.smtpHost || '')}"></div>
+      <div class="field" style="flex:1;min-width:90px"><label>Port</label><input id="al-port" type="number" min="1" max="65535" value="${c.smtpPort || 587}"></div>
+      <div class="field" style="flex:1;min-width:150px"><label>Security</label><select class="search" style="width:100%;padding:9px 12px" id="al-sec">
+        <option value="starttls" ${c.smtpSecurity !== 'tls' && c.smtpSecurity !== 'none' ? 'selected' : ''}>STARTTLS (587)</option>
+        <option value="tls" ${c.smtpSecurity === 'tls' ? 'selected' : ''}>SSL/TLS (465)</option>
+        <option value="none" ${c.smtpSecurity === 'none' ? 'selected' : ''}>None (local relay)</option></select></div>
+    </div>
+    <div class="row wrap">
+      <div class="field" style="flex:1;min-width:200px"><label>Username</label><input id="al-user" autocomplete="off" placeholder="you@example.com" value="${esc(c.smtpUser || '')}"></div>
+      <div class="field" style="flex:1;min-width:200px"><label>Password</label><input id="al-pass" type="password" autocomplete="new-password" placeholder="${A.hasPassword ? 'saved (leave blank to keep)' : 'app password'}"></div>
+    </div>
+    <div class="row wrap">
+      <div class="field" style="flex:1;min-width:200px"><label>From</label><input id="al-from" placeholder="Sauron &lt;you@example.com&gt;" value="${esc(c.from || '')}"></div>
+      <div class="field" style="flex:1;min-width:200px"><label>Send to (comma-separated)</label><input id="al-to" placeholder="you@example.com" value="${esc(c.to || '')}"></div>
+    </div>
+    <div class="help"><p class="dim">Gmail: server <b>smtp.gmail.com</b>, port 587, STARTTLS, your Gmail address as username, and an <b>app password</b> (Google Account → Security → App passwords), not your normal password. The password is kept only on the Sauron server and is never shown again.</p></div>
+    <hr class="sep">
+    <div class="help"><p><b>Alert when…</b> <span class="dim">(0 turns a check off; temperatures must hold for 2 readings)</span></p></div>
+    <div class="row wrap">
+      ${num('al-cpu', 'CPU above', c.cpuTempC, '°C', 150)}${num('al-gpu', 'GPU above', c.gpuTempC, '°C', 150)}
+      ${num('al-ssd', 'SSD / NVMe above', c.ssdTempC, '°C', 150)}${num('al-hdd', 'HDD above', c.hddTempC, '°C', 150)}
+    </div>
+    <div class="row wrap">
+      ${num('al-wear', 'SSD life used over', c.wearPct, '%', 100)}${num('al-off', 'Machine offline for', c.offlineMin, 'min', 10080)}
+    </div>
+    <label class="check"><input type="checkbox" id="al-drive" ${c.driveCheck !== false ? 'checked' : ''}> Drive health: failing drives, bad sectors (reallocated, pending, uncorrectable) and NVMe media errors</label>
+    <div class="row end" style="margin-top:12px"><button class="btn" id="al-test">Save &amp; send test email</button><button class="btn primary" id="al-save">Save</button></div>
+    ${hist.length ? `<hr class="sep"><div class="help"><p><b>Recent alerts</b></p></div>
+      ${hist.map((a) => `<div class="hist-row"><span class="${a.resolved ? 'cool' : 'hot'}">${a.resolved ? '✓' : '⚠'}</span><b>${esc(a.node)}</b><span>${esc(ALERT_TITLE[a.kind] || a.kind)}${a.resolved ? ' resolved' : ''}</span><span class="muted">${a.resolved ? '' : esc(a.detail)}</span><span class="dim">${ago(a.at)}</span></div>`).join('')}` : ''}`;
+}
+
+function openSettings(tab = S.settingsTab || 'general') {
+  S.settingsTab = tab;
+  openModal('Settings', `<div class="range settings-tabs">
+      <button data-tab="general" class="${tab === 'general' ? 'on' : ''}">General</button>
+      <button data-tab="notify" class="${tab === 'notify' ? 'on' : ''}">Notifications${(S.alertInfo?.active || []).length ? ` <span class="tab-count">${S.alertInfo.active.length}</span>` : ''}</button>
+    </div>
+    <div data-pane="notify" ${tab === 'notify' ? '' : 'hidden'}>${notifySection()}</div>
+    <div data-pane="general" ${tab === 'general' ? '' : 'hidden'}>
+    ${accountSection()}<hr class="sep">${plugsSection()}<hr class="sep">${installSection(true)}<hr class="sep">
     <div class="help"><p><b>Agent token</b> — shared secret every Nazgûl must present. Set <code>TOKEN</code> in docker-compose to choose your own.</p></div>
     ${codeBox(S.cfg.token)}
-    <div class="help" style="margin-top:12px"><p class="dim">Sauron v${esc(S.cfg.version)} · refreshing every ${S.cfg.pollMs / 1000}s (change it top-right) · ${S.cfg.historyMin || 60} min of history</p></div>`);
+    <div class="help" style="margin-top:12px"><p class="dim">Sauron v${esc(S.cfg.version)} · refreshing every ${S.cfg.pollMs / 1000}s (change it top-right) · ${S.cfg.historyMin || 60} min of history</p></div>
+    </div>`);
+  // Switch tabs without re-rendering, so anything typed in the other tab is kept.
+  $$('.settings-tabs [data-tab]').forEach((b) => (b.onclick = () => {
+    S.settingsTab = b.dataset.tab;
+    $$('.settings-tabs [data-tab]').forEach((x) => x.classList.toggle('on', x === b));
+    $$('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== b.dataset.tab));
+  }));
 }
 
 // Proxmox guests of a host, fetched from its latest stats.
@@ -1112,7 +1214,7 @@ setEditButton();
 $('#btn-add').onclick = openAdd;
 // Buttons inside rendered HTML use data-action instead of inline onclick, so the
 // page can run under a strict Content-Security-Policy (no inline script at all).
-const ACTIONS = { add: () => openAdd(), update: () => openUpdate(), edit: () => openEdit(), remove: () => removeNode() };
+const ACTIONS = { alerts: () => openSettings('notify'), add: () => openAdd(), update: () => openUpdate(), edit: () => openEdit(), remove: () => removeNode() };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
   if (!el || !ACTIONS[el.dataset.action]) return;
@@ -1133,7 +1235,7 @@ async function tick() {
   if (S.busy || pointerHeld) return;
   S.busy = true;
   try {
-    [S.nodes, S.plugInfo] = await Promise.all([api('/api/overview'), api('/api/plugs').catch(() => null)]);
+    [S.nodes, S.plugInfo, S.alertInfo] = await Promise.all([api('/api/overview'), api('/api/plugs').catch(() => null), api('/api/alerts').catch(() => null)]);
     S.plugs = S.plugInfo?.plugs || [];
     renderTabs();
     if (S.route.page === 'overview') {

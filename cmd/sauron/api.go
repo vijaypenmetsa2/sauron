@@ -15,9 +15,10 @@ import (
 )
 
 type apiHandler struct {
-	cfg   config
-	st    *store
-	plugs *plugMgr
+	cfg    config
+	st     *store
+	plugs  *plugMgr
+	alerts *alertMgr
 }
 
 // ---- overview ----
@@ -237,6 +238,9 @@ func (a *apiHandler) updateNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandler) deleteNode(w http.ResponseWriter, r *http.Request) {
+	if a.alerts != nil {
+		a.alerts.Forget(r.PathValue("id"))
+	}
 	if !a.st.remove(r.PathValue("id")) {
 		writeJSON(w, 404, map[string]string{"error": "not found"})
 		return

@@ -1,0 +1,218 @@
+package main
+
+import (
+	"bufio"
+	"io"
+	"mime/quotedprintable"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"mordor/internal/model"
+)
+
+func fptrT(v float64) *float64 { return &v }
+func uptrT(v uint64) *uint64   { return &v }
+
+func newTestAlerts(t *testing.T) *alertMgr {
+	a := newAlertMgr(t.TempDir(), "http://sauron.example")
+	return a
+}
+
+func kinds(evs []Alert) []string {
+	var k []string
+	for _, e := range evs {
+		s := e.Kind
+		if e.Resolved {
+			s = "resolved:" + s
+		}
+		k = append(k, s)
+	}
+	return k
+}
+
+func TestCPUTempNeedsTwoReadingsAndHysteresis(t *testing.T) {
+	a := newTestAlerts(t)
+	n := Node{ID: "n1", Name: "server"}
+	read := func(c float64) { a.Evaluate(n, &model.Stats{CPU: model.CPU{TempC: fptrT(c)}}) }
+
+	read(90)
+	if len(a.pending) != 0 {
+		t.Fatalf("one hot reading should not alert yet: %v", kinds(a.pending))
+	}
+	read(91)
+	if got := kinds(a.pending); len(got) != 1 || got[0] != kCPUTemp {
+		t.Fatalf("second hot reading should alert: %v", got)
+	}
+	read(84) // below the limit but within the 3°C margin: still active
+	read(83)
+	if len(a.pending) != 1 {
+		t.Fatalf("should not clear inside the margin: %v", kinds(a.pending))
+	}
+	read(80)
+	if got := kinds(a.pending); len(got) != 2 || got[1] != "resolved:"+kCPUTemp {
+		t.Fatalf("should resolve below limit-3: %v", got)
+	}
+}
+
+func TestVMsSkipCPUTemp(t *testing.T) {
+	a := newTestAlerts(t)
+	vm := Node{ID: "v", Name: "vm", ParentID: "host"}
+	for i := 0; i < 3; i++ {
+		a.Evaluate(vm, &model.Stats{CPU: model.CPU{TempC: fptrT(99)}})
+	}
+	guest := Node{ID: "g", Name: "guest"}
+	for i := 0; i < 3; i++ {
+		a.Evaluate(guest, &model.Stats{Host: model.Host{VM: true}, CPU: model.CPU{TempC: fptrT(99)}})
+	}
+	if len(a.pending) != 0 {
+		t.Fatalf("VM CPU temps must not alert: %v", kinds(a.pending))
+	}
+}
+
+func TestDriveTempLimitsBySSDOrHDD(t *testing.T) {
+	a := newTestAlerts(t)
+	n := Node{ID: "nas", Name: "nas"}
+	st := &model.Stats{
+		Drives: []model.Drive{
+			{Name: "sda", Kind: "HDD", Serial: "H1", TempC: fptrT(42), Health: "PASSED"},
+			{Name: "sdb", Kind: "SSD", Serial: "S1", TempC: fptrT(45), Health: "PASSED"},
+		},
+		DiskTemps: []model.DiskTemp{{Name: "nvme0", TempC: 51}},
+	}
+	a.Evaluate(n, st)
+	a.Evaluate(n, st)
+	got := strings.Join(kinds(a.pending), ",")
+	if got != kHDDTemp+","+kSSDTemp {
+		t.Fatalf("want HDD (42≥40) and NVMe (51≥50) alerts, not the 45°C SSD; got %s", got)
+	}
+}
+
+func TestBadSectorsAlertOnAppearAndGrowth(t *testing.T) {
+	a := newTestAlerts(t)
+	n := Node{ID: "nas", Name: "nas"}
+	drive := func(realloc uint64) *model.Stats {
+		return &model.Stats{Drives: []model.Drive{{Name: "sdb", Kind: "HDD", Serial: "X9", Model: "WDC", Health: "PASSED", Reallocated: uptrT(realloc), Pending: uptrT(0)}}}
+	}
+	a.Evaluate(n, drive(0))
+	if len(a.pending) != 0 {
+		t.Fatalf("clean drive alerted: %v", kinds(a.pending))
+	}
+	a.Evaluate(n, drive(8))
+	a.Evaluate(n, drive(8))
+	if len(a.pending) != 1 || !strings.Contains(a.pending[0].Detail, "8 reallocated") {
+		t.Fatalf("want one alert for 8 sectors: %+v", a.pending)
+	}
+	a.Evaluate(n, drive(12))
+	if len(a.pending) != 2 || !strings.Contains(a.pending[1].Detail, "(was 8)") {
+		t.Fatalf("growth should re-alert with the old count: %+v", a.pending)
+	}
+}
+
+func TestFailedDriveAlertsImmediately(t *testing.T) {
+	a := newTestAlerts(t)
+	a.Evaluate(Node{ID: "n", Name: "nas"}, &model.Stats{Drives: []model.Drive{{Name: "sdc", Serial: "F1", Health: "FAILED"}}})
+	if got := kinds(a.pending); len(got) != 1 || got[0] != kFailed {
+		t.Fatalf("failed drive should alert at once: %v", got)
+	}
+}
+
+func TestEmailTemplateOnlyTriggeredSections(t *testing.T) {
+	ev := []Alert{
+		{Kind: kSectors, Node: "nas", Detail: "sdb (WDC): 8 reallocated sectors"},
+		{Kind: kCPUTemp, Node: "pve", Detail: "CPU at 91°C (limit 85°C)"},
+		{Kind: kHDDTemp, Node: "nas", Subject: "sda", Resolved: true},
+	}
+	subj, body := buildEmail(ev, 2, "http://sauron.example", time.Date(2026, 12, 4, 15, 14, 0, 0, time.UTC))
+	if subj != "Sauron: 2 alerts — CPU temperature, Bad sectors" {
+		t.Fatalf("subject: %q", subj)
+	}
+	for _, want := range []string{"CPU temperature\n  • pve: CPU at 91°C", "Bad sectors\n  • nas: sdb", "Resolved\n  • nas: HDD temperature — sda back to normal", "Dashboard: http://sauron.example"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %q:\n%s", want, body)
+		}
+	}
+	for _, absent := range []string{"GPU temperature", "SSD temperature", "Machine offline", "Drive failing"} {
+		if strings.Contains(body, absent) {
+			t.Errorf("body has untriggered section %q", absent)
+		}
+	}
+}
+
+// fakeSMTP accepts one message and returns what it received.
+func fakeSMTP(t *testing.T) (addr string, got chan string) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = make(chan string, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		r := bufio.NewReader(c)
+		say := func(s string) { c.Write([]byte(s + "\r\n")) }
+		say("220 fake")
+		var msg strings.Builder
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+			cmd := strings.ToUpper(strings.TrimSpace(line))
+			switch {
+			case strings.HasPrefix(cmd, "EHLO"):
+				say("250-fake\r\n250 AUTH PLAIN")
+			case strings.HasPrefix(cmd, "AUTH"):
+				say("235 ok")
+			case strings.HasPrefix(cmd, "MAIL"), strings.HasPrefix(cmd, "RCPT"):
+				say("250 ok")
+			case cmd == "DATA":
+				say("354 go")
+				for {
+					l, _ := r.ReadString('\n')
+					if l == ".\r\n" {
+						break
+					}
+					msg.WriteString(l)
+				}
+				say("250 queued")
+			case cmd == "QUIT":
+				say("221 bye")
+				got <- msg.String()
+				return
+			}
+		}
+	}()
+	return ln.Addr().String(), got
+}
+
+func TestSendMailAndHeaderInjection(t *testing.T) {
+	addr, got := fakeSMTP(t)
+	host, port, _ := net.SplitHostPort(addr)
+	p := 0
+	for _, ch := range port {
+		p = p*10 + int(ch-'0')
+	}
+	cfg := AlertConfig{SMTPHost: host, SMTPPort: p, SMTPSecurity: "none", SMTPUser: "u", SMTPPass: "p",
+		From: "Sauron <sauron@example.com>", To: "me@example.com"}
+	// A machine name with a line break must not be able to add headers.
+	if err := sendMail(cfg, "Sauron alert: CPU — evil\r\nBcc: attacker@example.com", "Body line °C\n"); err != nil {
+		t.Fatal(err)
+	}
+	msg := <-got
+	hdr, body, _ := strings.Cut(msg, "\r\n\r\n")
+	if strings.Contains(hdr, "\r\nBcc:") {
+		t.Fatalf("header injection got through:\n%s", hdr)
+	}
+	if !strings.Contains(hdr, "Subject: =?utf-8?q?") || !strings.Contains(hdr, "To: <me@example.com>") {
+		t.Fatalf("unexpected headers:\n%s", hdr)
+	}
+	dec, _ := io.ReadAll(quotedprintable.NewReader(strings.NewReader(body)))
+	if !strings.Contains(string(dec), "Body line °C") {
+		t.Fatalf("body not decoded correctly: %q", dec)
+	}
+}

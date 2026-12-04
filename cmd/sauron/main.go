@@ -85,7 +85,10 @@ func main() {
 	mux := http.NewServeMux()
 	plugs := newPlugMgr(cfg.DataDir, st.interval, cfg.HistoryMin)
 	st.wall = plugs.wallPower
-	api := &apiHandler{cfg: cfg, st: st, plugs: plugs}
+	alerts := newAlertMgr(cfg.DataDir, cfg.PublicURL)
+	st.onStats = alerts.Evaluate
+	go alerts.Run(st.list)
+	api := &apiHandler{cfg: cfg, st: st, plugs: plugs, alerts: alerts}
 	auth := newAuth(cfg.DataDir)
 
 	// Protected (UI + management API)
@@ -101,6 +104,9 @@ func main() {
 	layout := newLayoutStore(cfg.DataDir)
 	prot.HandleFunc("GET /api/layout", layout.handleGet)
 	prot.HandleFunc("PUT /api/layout", layout.handlePut)
+	prot.HandleFunc("GET /api/alerts", alerts.handleGet)
+	prot.HandleFunc("PUT /api/alerts/config", alerts.handlePut)
+	prot.HandleFunc("POST /api/alerts/test", alerts.handleTest)
 	prot.HandleFunc("GET /api/plugs", plugs.handleList)
 	prot.HandleFunc("PUT /api/plugs/account", plugs.handleAccount)
 	prot.HandleFunc("POST /api/plugs", plugs.handleAdd)

@@ -67,14 +67,15 @@ type nodeState struct {
 }
 
 type store struct {
-	wall   func(nodeID string) *float64 // set when smart plugs are configured
-	cfg    config
-	pollMs atomic.Int64
-	wake   chan struct{} // closed & replaced when the interval changes
-	wakeMu sync.Mutex
-	mu     sync.RWMutex
-	nodes  []*nodeState
-	client *http.Client
+	onStats func(n Node, st *model.Stats) // alert rules; called with no locks held
+	wall    func(nodeID string) *float64  // set when smart plugs are configured
+	cfg     config
+	pollMs  atomic.Int64
+	wake    chan struct{} // closed & replaced when the interval changes
+	wakeMu  sync.Mutex
+	mu      sync.RWMutex
+	nodes   []*nodeState
+	client  *http.Client
 }
 
 func newStore(cfg config) *store {
@@ -373,6 +374,13 @@ func (s *store) poll(ctx context.Context, n *nodeState) {
 		return
 	}
 
+	// Run the alert rules after the node lock is released (defers run in reverse).
+	var notify func()
+	defer func() {
+		if notify != nil {
+			notify()
+		}
+	}()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if err != nil {
@@ -385,6 +393,10 @@ func (s *store) poll(ctx context.Context, n *nodeState) {
 	n.lastSeen = time.Now().UnixMilli()
 	n.latencyMs = time.Since(start).Milliseconds()
 	n.stats = &st
+	if s.onStats != nil {
+		node, stp := n.Node, &st
+		notify = func() { s.onStats(node, stp) }
+	}
 
 	p := Point{T: n.lastSeen, CPU: st.CPU.Usage, Mem: st.Memory.UsedPercent, CPUTemp: st.CPU.TempC, CPUPower: st.CPU.PowerW,
 		Rx: st.NetTotal.RxBps, Tx: st.NetTotal.TxBps}

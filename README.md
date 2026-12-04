@@ -120,6 +120,28 @@ After that, remove the node in the dashboard (**Edit / Remove** on its page).
 
 The Min/Max columns in the sensor tables are tracked by Sauron from the time it starts.
 
+## Email alerts
+
+Sauron checks every reading against fixed limits and emails you when something goes wrong, then again when it's back to normal. No AI or cloud service is involved. Set it up in ⚙ Settings → **Notifications**.
+
+| Alert | Default |
+|---|---|
+| CPU temperature (not checked on VMs) | ≥ 85 °C |
+| GPU temperature | ≥ 85 °C |
+| SSD / NVMe temperature | ≥ 50 °C |
+| HDD temperature | ≥ 40 °C |
+| Drive self-assessment FAILED | on |
+| Bad sectors (reallocated, pending, uncorrectable): alerts when they appear and again when the count grows | on |
+| NVMe media errors | on |
+| SSD life used | ≥ 90 % |
+| Machine not reporting | 10 minutes |
+
+- Set any limit to 0 to turn that check off.
+- A temperature must stay over its limit for 2 readings in a row, and clears 3 °C below it, so brief blips don't flood your inbox.
+- Alerts found close together go out as one email. It has one section per scenario and lists only the ones that triggered. You get no repeats while a problem continues.
+- Active alerts also show as a banner on the overview, a badge on the machine's card, and a note on its page, even if email is off.
+- Email goes through any SMTP account. For Gmail, use `smtp.gmail.com`, port 587 (STARTTLS) and an app password (not your normal password). The SMTP password is stored only in `data/alerts.json` (mode 0600) and is never shown again in the dashboard.
+
 ## Rearranging the overview
 
 Click the ✎ button next to ⚙ Settings to enter edit mode, then drag tiles to rearrange them within their section (summary tiles, plug tiles, machine cards). Click ✓ to save, or press Esc to cancel. The layout is stored on the Sauron server, so every browser shows the same one. Machine order also sets the tab order.
