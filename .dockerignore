@@ -2,3 +2,9 @@ data/
 dist/
 *.md
 .git/
+.claude/
+*.exe
+/sauron
+/nazgul
+.env
+*.local.*

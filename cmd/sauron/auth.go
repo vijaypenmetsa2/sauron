@@ -72,12 +72,17 @@ func newAuth(dataDir string) *authMgr {
 			log.Printf("login enabled for %q (from PASSWORD env)", user)
 		}
 	}
-	go func() { // drop expired sessions
+	go func() { // drop expired sessions and old failed-login records
 		for range time.Tick(time.Hour) {
 			a.mu.Lock()
 			for k, s := range a.sessions {
 				if time.Now().After(s.exp) {
 					delete(a.sessions, k)
+				}
+			}
+			for ip, f := range a.fails {
+				if time.Now().After(f.until.Add(24 * time.Hour)) {
+					delete(a.fails, ip)
 				}
 			}
 			a.mu.Unlock()

@@ -573,6 +573,14 @@ func (a *alertMgr) handlePut(w http.ResponseWriter, r *http.Request) {
 	c := req.AlertConfig
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// The saved password may only be reused with the same server and username;
+	// otherwise anyone with dashboard access could point Sauron at their own
+	// SMTP server, press "Send test" and receive the password.
+	sameServer := strings.EqualFold(strings.TrimSpace(c.SMTPHost), a.cfg.SMTPHost) && c.SMTPUser == a.cfg.SMTPUser
+	if c.SMTPPass == "" && !req.ClearPassword && a.cfg.SMTPPass != "" && !sameServer {
+		writeJSON(w, 400, map[string]string{"error": "Re-enter the SMTP password when you change the server or username."})
+		return
+	}
 	if c.SMTPPass == "" && !req.ClearPassword {
 		c.SMTPPass = a.cfg.SMTPPass // blank field = keep the saved password
 	}

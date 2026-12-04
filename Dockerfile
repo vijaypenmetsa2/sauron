@@ -2,7 +2,7 @@
 FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY . .
-RUN go mod tidy
+RUN go mod download && go mod verify
 ENV CGO_ENABLED=0
 RUN go build -trimpath -ldflags="-s -w" -o /out/sauron ./cmd/sauron
 RUN set -e; \

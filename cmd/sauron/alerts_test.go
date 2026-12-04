@@ -5,6 +5,7 @@ import (
 	"io"
 	"mime/quotedprintable"
 	"net"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -214,5 +215,32 @@ func TestSendMailAndHeaderInjection(t *testing.T) {
 	dec, _ := io.ReadAll(quotedprintable.NewReader(strings.NewReader(body)))
 	if !strings.Contains(string(dec), "Body line °C") {
 		t.Fatalf("body not decoded correctly: %q", dec)
+	}
+}
+
+func TestSavedSMTPPasswordNotReusedForNewServer(t *testing.T) {
+	a := newTestAlerts(t)
+	a.cfg = AlertConfig{SMTPHost: "smtp.example.com", SMTPPort: 587, SMTPSecurity: "starttls", SMTPUser: "me@example.com", SMTPPass: "secret",
+		From: "me@example.com", To: "me@example.com", EmailEnabled: true}
+	put := func(body string) int {
+		rec := httptest.NewRecorder()
+		a.handlePut(rec, httptest.NewRequest("PUT", "/api/alerts/config", strings.NewReader(body)))
+		return rec.Code
+	}
+	base := `"smtpPort":587,"smtpSecurity":"starttls","from":"me@example.com","to":"me@example.com","emailEnabled":true`
+	if c := put(`{"smtpHost":"evil.example","smtpUser":"me@example.com",` + base + `}`); c != 400 {
+		t.Fatalf("new host with saved password: got %d, want 400", c)
+	}
+	if c := put(`{"smtpHost":"smtp.example.com","smtpUser":"other",` + base + `}`); c != 400 {
+		t.Fatalf("new username with saved password: got %d, want 400", c)
+	}
+	if a.cfg.SMTPHost != "smtp.example.com" || a.cfg.SMTPPass != "secret" {
+		t.Fatalf("config changed after rejected update: %+v", a.cfg)
+	}
+	if c := put(`{"smtpHost":"smtp.example.com","smtpUser":"me@example.com","cpuTempC":80,` + base + `}`); c != 200 || a.cfg.SMTPPass != "secret" {
+		t.Fatalf("same server should keep password: code %d", c)
+	}
+	if c := put(`{"smtpHost":"smtp2.example.com","smtpUser":"me@example.com","smtpPass":"new",` + base + `}`); c != 200 || a.cfg.SMTPPass != "new" {
+		t.Fatalf("new server with new password: code %d", c)
 	}
 }
