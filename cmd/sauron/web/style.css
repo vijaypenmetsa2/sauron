@@ -40,7 +40,7 @@ a { color: inherit; text-decoration: none; }
 /* ---------- top bar ---------- */
 .topbar {
   position: sticky; top: 0; z-index: 20;
-  display: flex; align-items: center; gap: 16px;
+  display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap;
   padding: 10px 20px;
   background: rgba(11, 12, 15, .82);
   backdrop-filter: blur(14px);
@@ -50,8 +50,8 @@ a { color: inherit; text-decoration: none; }
 .brand-eye { width: 46px; height: 28px; filter: drop-shadow(0 0 10px rgba(230, 0, 0, .55)); animation: glow 4s ease-in-out infinite; }
 @keyframes glow { 50% { filter: drop-shadow(0 0 16px rgba(255, 20, 20, .85)); } }
 .brand-name { font-weight: 800; letter-spacing: .22em; font-size: 15px; }
-.tabs { display: flex; gap: 4px; overflow-x: auto; flex: 1; scrollbar-width: none; }
-.tabs::-webkit-scrollbar { display: none; }
+/* Tabs wrap onto extra lines instead of scrolling out of reach on narrow screens. */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 320px; min-width: 0; }
 .tab {
   display: flex; align-items: center; gap: 8px; white-space: nowrap;
   padding: 7px 14px; border-radius: 10px; color: var(--muted);
@@ -232,9 +232,16 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .tooltip .tt-row b { margin-left: auto; padding-left: 12px; }
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--card2); border: 1px solid var(--line2); padding: 10px 16px; border-radius: 10px; z-index: 70; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
 
-@media (max-width: 640px) {
-  .topbar { flex-wrap: wrap; padding: 10px 12px; }
+/* Narrower screens: tabs get their own full-width row under the logo and buttons. */
+@media (max-width: 1100px) {
   .tabs { order: 3; flex-basis: 100%; }
+  .top-actions { margin-left: auto; }
+}
+@media (max-width: 640px) {
+  .topbar { padding: 10px 12px; gap: 8px 10px; }
+  .top-actions { gap: 4px; }
+  .btn-label { display: none; }
+  .summary { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
   main { padding: 16px 12px 40px; }
   .nodes, .charts, .two, .gpus { grid-template-columns: 1fr; }
   .brand-name { display: none; }
