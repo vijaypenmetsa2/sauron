@@ -310,7 +310,7 @@ function emptyState() {
     <img class="big-eye" src="favicon.svg">
     <h2>The Eye sees nothing… yet</h2>
     <p>Summon your first Nazgûl with a one-line install on any Linux, macOS or Windows machine.</p>
-    <p style="margin-top:18px"><button class="btn primary" onclick="openAdd()">Summon a Nazgûl</button></p>
+    <p style="margin-top:18px"><button class="btn primary" data-action="add">Summon a Nazgûl</button></p>
   </div>`;
 }
 
@@ -501,10 +501,10 @@ function renderDetail() {
       <span>${esc(n.address)}</span>
       ${hostOf(n) ? `<span class="vm-tag">VM${n.vmid ? ' ' + n.vmid : ''} on <a href="#/node/${hostOf(n).id}">${esc(hostOf(n).name)}</a></span>` : ''}
       ${guestsOf(n.id).length ? `<span>${guestsOf(n.id).length} VM${guestsOf(n.id).length > 1 ? 's' : ''} with Nazgûl</span>` : ''}
-      ${st ? `<span>${esc(osName(h))} · ${esc(h.arch)}</span><span>Kernel ${esc(h.kernel)}</span><span>Up ${fmtUptime(h.uptime)}</span><span>${h.procs} processes</span><span>Nazgûl v${esc(st.version)}${outdated(st.version) ? ` · <a href="#" onclick="openUpdate();return false" style="color:var(--warn)">update to v${esc(S.cfg.version)}</a>` : ''}</span>` : ''}
+      ${st ? `<span>${esc(osName(h))} · ${esc(h.arch)}</span><span>Kernel ${esc(h.kernel)}</span><span>Up ${fmtUptime(h.uptime)}</span><span>${h.procs} processes</span><span>Nazgûl v${esc(st.version)}${outdated(st.version) ? ` · <a href="#" data-action="update" style="color:var(--warn)">update to v${esc(S.cfg.version)}</a>` : ''}</span>` : ''}
       <span>${D.online ? D.latencyMs + ' ms' : '<span class="hot">offline</span> · last seen ' + ago(D.lastSeen)}</span>
     </div>
-    <div class="actions"><button class="btn sm" onclick="openEdit()">Edit</button><button class="btn sm danger" onclick="removeNode()">Remove</button></div>
+    <div class="actions"><button class="btn sm" data-action="edit">Edit</button><button class="btn sm danger" data-action="remove">Remove</button></div>
   </div>`;
   const notes = [...(st?.notes || [])];
   if (!D.online && D.error) notes.unshift(D.error);
@@ -704,7 +704,7 @@ const TYPE_NAME = { temp: 'Temperatures', clock: 'Clocks', power: 'Powers', volt
 function fmtSensor(v, type, unit) {
   if (!isNum(v)) return '—';
   const d = { temp: 1, voltage: 3, power: 1, clock: 0, fan: 0, load: 1, current: 2, data: 1 }[type] ?? 2;
-  return `${v.toFixed(d)} ${unit || ''}`.trim();
+  return `${v.toFixed(d)} ${esc(unit || '')}`.trim(); // unit comes from the agent: escape it
 }
 function renderSensors() {
   const st = S.detail?.stats; if (!st) return;
@@ -762,7 +762,7 @@ function cmds(url, token) {
     win: `& ([scriptblock]::Create((irm ${url}/install.ps1))) -Token ${token}`,
     unix: `curl -fsSL ${url}/uninstall.sh | sudo sh`,
     unwin: `irm ${url}/uninstall.ps1 | iex`,
-    docker: `sudo docker run -d --name nazgul --restart unless-stopped --privileged --network host --pid host -v /:/host:ro -v /var/run/docker.sock:/var/run/docker.sock -e NAZGUL_HOST_ROOT=/host -e HOST_ETC=/host/etc alpine:3.20 sh -c "wget -qO- ${url}/docker-entry.sh | sh -s -- --token ${token}"`,
+    docker: `sudo docker run -d --name nazgul --restart unless-stopped --privileged --network host --pid host -v /:/host:ro -v /var/run/docker.sock:/var/run/docker.sock -e NAZGUL_HOST_ROOT=/host -e HOST_ETC=/host/etc -e NAZGUL_TOKEN=${token} alpine:3.20 sh -c "wget -qO- ${url}/docker-entry.sh | sh"`,
     compose: `services:
   nazgul:
     image: alpine:3.20
@@ -774,10 +774,11 @@ function cmds(url, token) {
     environment:
       - NAZGUL_HOST_ROOT=/host
       - HOST_ETC=/host/etc
+      - NAZGUL_TOKEN=${token}
     volumes:
       - /:/host:ro
       - /var/run/docker.sock:/var/run/docker.sock
-    command: sh -c "wget -qO- ${url}/docker-entry.sh | sh -s -- --token ${token}"`,
+    command: sh -c "wget -qO- ${url}/docker-entry.sh | sh"`,
     undocker: `sudo docker rm -f nazgul`,
     upnix: `curl -fsSL ${url}/update.sh | sudo sh`,
     upwin: `irm ${url}/update.ps1 | iex`,
@@ -1109,6 +1110,15 @@ view.addEventListener('dragstart', (e) => { if (S.editing) e.preventDefault(); }
 setEditButton();
 
 $('#btn-add').onclick = openAdd;
+// Buttons inside rendered HTML use data-action instead of inline onclick, so the
+// page can run under a strict Content-Security-Policy (no inline script at all).
+const ACTIONS = { add: () => openAdd(), update: () => openUpdate(), edit: () => openEdit(), remove: () => removeNode() };
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el || !ACTIONS[el.dataset.action]) return;
+  e.preventDefault();
+  ACTIONS[el.dataset.action]();
+});
 $('#btn-settings').onclick = openSettings;
 
 /* ---------------- polling ---------------- */

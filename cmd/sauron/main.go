@@ -134,17 +134,10 @@ func main() {
 
 	log.Printf("Sauron %s watching on :%s (refresh %s)", version, cfg.Port, st.interval())
 	log.Printf("Agent token: %s", cfg.Token)
-	srv := &http.Server{Addr: ":" + cfg.Port, Handler: logReq(mux), ReadHeaderTimeout: 10 * time.Second}
+	handler := logReq(hostGuard(cfg.PublicURL, limitBody(mux)))
+	srv := &http.Server{Addr: ":" + cfg.Port, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second}
 	log.Fatal(srv.ListenAndServe())
-}
-
-func securityHeaders(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "same-origin")
-		h.ServeHTTP(w, r)
-	})
 }
 
 func logReq(h http.Handler) http.Handler {

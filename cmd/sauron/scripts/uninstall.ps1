@@ -10,4 +10,5 @@ if (Test-Path $exe) {
 }
 Get-NetFirewallRule -DisplayName 'Nazgul Agent' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'Nazgul') -ErrorAction SilentlyContinue
 Write-Host 'Nazgul removed. (Remove the node from the Sauron dashboard if you like.)' -ForegroundColor Green

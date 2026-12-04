@@ -4,7 +4,9 @@
 # It fetches the agent from Sauron on every start (so restarting the container updates it),
 # installs smartctl for drive health, registers with Sauron, then runs the agent.
 SAURON="{{SAURON_URL}}"
-TOKEN=""
+# The token comes from the NAZGUL_TOKEN environment variable (preferred: env
+# vars aren't visible in other users' `ps` output) or, for older setups, --token.
+TOKEN="${NAZGUL_TOKEN:-}"
 PORT=9877
 NAME=""
 REGISTER=1
@@ -17,7 +19,7 @@ while [ $# -gt 0 ]; do
     *) shift ;;
   esac
 done
-[ -n "$TOKEN" ] || { echo "--token is required"; exit 1; }
+[ -n "$TOKEN" ] || { echo "Set NAZGUL_TOKEN (copy the command from the Sauron dashboard)"; exit 1; }
 
 case "$(uname -m)" in
   x86_64|amd64) ARCH=amd64 ;;
@@ -57,4 +59,5 @@ if [ "$REGISTER" = 1 ]; then
 fi
 
 echo ">> The Nazgul rides (port $PORT)"
-exec "$BIN" run --token "$TOKEN" --port "$PORT"
+export NAZGUL_TOKEN="$TOKEN"
+exec "$BIN" run --port "$PORT"

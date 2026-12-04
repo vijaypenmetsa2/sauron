@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -363,7 +364,8 @@ func (s *store) poll(ctx context.Context, n *nodeState) {
 		} else if resp.StatusCode != 200 {
 			err = fmt.Errorf("agent returned %s", resp.Status)
 		} else {
-			err = json.NewDecoder(resp.Body).Decode(&st)
+			// Cap the reply so a misbehaving/compromised agent can't exhaust Sauron's memory.
+			err = json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&st)
 		}
 		resp.Body.Close()
 	}

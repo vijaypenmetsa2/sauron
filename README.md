@@ -53,7 +53,7 @@ curl -fsSL http://SAURON:8666/install.sh | sudo sh -s -- --token YOUR_TOKEN
 
 **Synology / NAS / any Docker host** (over SSH; uses the stock `alpine` image, nothing to build):
 ```sh
-sudo docker run -d --name nazgul --restart unless-stopped --privileged --network host --pid host   -v /:/host:ro -v /var/run/docker.sock:/var/run/docker.sock -e NAZGUL_HOST_ROOT=/host -e HOST_ETC=/host/etc   alpine:3.20 sh -c "wget -qO- http://SAURON:8666/docker-entry.sh | sh -s -- --token YOUR_TOKEN"
+sudo docker run -d --name nazgul --restart unless-stopped --privileged --network host --pid host   -v /:/host:ro -v /var/run/docker.sock:/var/run/docker.sock -e NAZGUL_HOST_ROOT=/host -e HOST_ETC=/host/etc -e NAZGUL_TOKEN=YOUR_TOKEN   alpine:3.20 sh -c "wget -qO- http://SAURON:8666/docker-entry.sh | sh"
 ```
 The dashboard also shows a docker-compose version you can paste into **Container Manager → Project → Create**.
 The container installs `smartctl` and reports every drive's SMART health: temperature, power-on hours, power cycles, reallocated/pending/uncorrectable sectors, SSD wear, data written and unsafe shutdowns. It also reports the NAS model and DSM version, `/volumeN` usage, and the NAS's Docker containers. Drives that have spun down are not woken; they show 💤 standby with their last known data. The agent is downloaded again each time the container starts, so restarting the container updates it.
@@ -157,6 +157,9 @@ The overview then shows a total wall-power tile, and a tile for each plug with l
 ## Security
 
 - Agents reject any request that doesn't carry the token (`Authorization: Bearer …`).
+- The agent keeps the token in a file only root/Administrators can read (`/etc/nazgul/token`, or `C:\ProgramData\Nazgul\token` on Windows), never on its command line, where any local user could see it with `ps`. Docker mode passes it as the `NAZGUL_TOKEN` environment variable. Agents installed before v1.3.0 still have it on the command line: re-run the install command once on each machine to move it.
+- Sauron only answers to host names you'd really use (IP addresses, `localhost`, Tailscale MagicDNS names, `.local`/`.lan`-style names, and the `PUBLIC_URL` host). This blocks DNS-rebinding attacks from malicious websites. If you reach Sauron through your own domain, list it in `ALLOWED_HOSTS`.
+- The dashboard runs under a strict Content-Security-Policy (no inline scripts), and everything agents report is escaped before display, so a compromised machine can't inject code into your browser.
 - Agent traffic is plain HTTP. Keep it on Tailscale or your LAN, and don't expose port 9877 to the internet.
 - **Dashboard login:** open ⚙ Settings → Login and set a username and password. After that, everything except the installer downloads needs a sign-in.
   - The password is stored only as a salted PBKDF2-HMAC-SHA256 hash (600,000 rounds) in `data/auth.json` (mode 0600).
@@ -168,7 +171,7 @@ The overview then shows a total wall-power tile, and a tile for each plug with l
 ## Agent CLI
 
 ```
-nazgul run       [--port 9877] [--token T] [--interval 2s] [--bind 0.0.0.0]
+nazgul run       [--port 9877] [--interval 2s] [--bind 0.0.0.0]   # token: file, NAZGUL_TOKEN or --token
 nazgul install   [same flags]        # register the boot service
 nazgul uninstall | start | stop | restart | status | version
 ```

@@ -88,7 +88,8 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `nazgul %s - monitoring agent for Sauron
 
 Usage:
-  nazgul run       [--port 9877] [--token T] [--interval 2s] [--bind 0.0.0.0]
+  nazgul run       [--port 9877] [--interval 2s] [--bind 0.0.0.0]
+                  token: --token T, or NAZGUL_TOKEN env, or the root-only token file
                   (interval follows Sauron's refresh rate, 0.5s-5s)
   nazgul install   [same flags]   install as a boot-time service
   nazgul uninstall                remove the service
@@ -119,9 +120,32 @@ func main() {
 		o.interval = 500 * time.Millisecond
 	}
 
+	// The token never goes into the service's arguments; `run` reads it from
+	// the root-only token file (or NAZGUL_TOKEN in Docker mode).
 	args := []string{"run", "--port", fmt.Sprint(o.port), "--interval", o.interval.String(), "--bind", o.bind}
-	if o.token != "" {
-		args = append(args, "--token", o.token)
+	switch cmd {
+	case "install":
+		if o.token != "" {
+			if err := saveToken(o.token); err != nil {
+				log.Fatalf("saving token: %v", err)
+			}
+		} else if loadToken() == "" {
+			log.Fatal("install needs --token (copy it from the Sauron dashboard)")
+		}
+	case "run":
+		tok, src := resolveToken(o.token)
+		o.token = tok
+		switch src {
+		case "":
+			log.Printf("WARNING: no token configured; any client that can reach port %d can read this machine's stats", o.port)
+		case "flag":
+			// Older installs pass --token on the command line, where any local user can see it.
+			if loadToken() == "" {
+				if err := saveToken(tok); err == nil {
+					log.Printf("token saved to %s; re-run the install command to take it off the command line", tokenPath())
+				}
+			}
+		}
 	}
 	cfg := &service.Config{
 		Name:        "nazgul",
@@ -149,6 +173,9 @@ func main() {
 			log.Fatal(err)
 		}
 	case "install", "uninstall", "start", "stop", "restart":
+		if cmd == "uninstall" {
+			os.Remove(tokenPath())
+		}
 		if err := service.Control(s, cmd); err != nil {
 			log.Fatalf("%s failed: %v", cmd, err)
 		}

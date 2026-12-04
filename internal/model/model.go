@@ -2,7 +2,7 @@
 package model
 
 // Version is shared by Sauron and Nazgul; Sauron flags agents running an older one.
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 // Stats is one full snapshot reported by a Nazgul agent.
 type Stats struct {

@@ -15,3 +15,4 @@ services:
       # - TOKEN=your-own-secret      # otherwise one is generated and saved in ./data/token
       # - PUBLIC_URL=http://<tailscale-ip>:8666   # URL agents use to reach Sauron (defaults to the URL you browse with)
       # - HISTORY_MINUTES=60         # history kept in memory per node
+      # - ALLOWED_HOSTS=monitor.example.com   # extra host names Sauron answers to (IPs and MagicDNS always work)

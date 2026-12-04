@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"os/exec"
@@ -112,7 +113,7 @@ func lhmFromWeb() []reading {
 	}
 	defer resp.Body.Close()
 	var root lhmNode
-	if json.NewDecoder(resp.Body).Decode(&root) != nil {
+	if json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&root) != nil {
 		return nil
 	}
 	var out []reading
