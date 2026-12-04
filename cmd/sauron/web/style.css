@@ -23,6 +23,7 @@
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
   font: 14px/1.45 Inter, "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
@@ -252,4 +253,9 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .login-btn { width: 100%; padding: 10px; margin-top: 6px; font-size: 14px; }
 .login-btn:disabled { opacity: .6; cursor: wait; }
 .login-err { color: var(--hot); font-size: 13px; margin: 2px 0 10px; text-align: left; }
+.wall { color: var(--c4); }
+.plug-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; }
+.plug-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; padding: 7px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+.plug-chip.off { opacity: .6; }
+.plug-chip b { color: var(--c4); }
 .acct-status { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }

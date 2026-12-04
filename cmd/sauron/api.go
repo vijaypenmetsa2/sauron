@@ -15,8 +15,9 @@ import (
 )
 
 type apiHandler struct {
-	cfg config
-	st  *store
+	cfg   config
+	st    *store
+	plugs *plugMgr
 }
 
 // ---- overview ----

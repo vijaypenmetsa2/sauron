@@ -63,6 +63,14 @@ const maxOf = (arr) => arr.reduce((m, v) => (isNum(v) && (m === null || v > m) ?
 
 // kvRows renders label/value pairs, skipping any whose value is missing.
 const kvRows = (rows) => rows.filter(([, v]) => isNum(v)).map(([label, v, fmt, cls]) => `<div><span>${label}</span><span class="${cls || ''}">${fmt(v)}</span></div>`).join('');
+const fmtKWh = (wh) => (isNum(wh) ? (wh >= 10000 ? (wh / 1000).toFixed(0) : (wh / 1000).toFixed(2)) + ' kWh' : '—');
+// wall power for a node = sum of its linked smart plugs that are online
+function wallFor(nodeId) {
+  const ps = (S.plugs || []).filter((p) => p.nodeId === nodeId && p.online);
+  if (!ps.length) return null;
+  const sum = (k) => ps.reduce((a, p) => a + (isNum(p[k]) ? p[k] : 0), 0);
+  return { w: sum('powerW'), today: sum('todayWh'), month: sum('monthWh') };
+}
 const outdated = (ver) => ver && S.cfg && S.cfg.version && ver !== S.cfg.version;
 
 /* ---------------- api ---------------- */
@@ -294,8 +302,9 @@ function renderOverview() {
     <div class="card stat"><div class="label">Memory</div><div class="value">${memT ? Math.round((memU / memT) * 100) : '—'}<small>%</small></div><div class="sub">${fmtBytes(memU)} / ${fmtBytes(memT)}</div></div>
     <div class="card stat"><div class="label">Network ↓ / ↑</div><div class="value" style="font-size:19px">${fmtRate(rx)}</div><div class="sub">↑ ${fmtRate(tx)}</div></div>
     ${hottest ? `<div class="card stat"><div class="label">Hottest</div><div class="value ${tempCls(hottest.v)}">${fmtTemp(hottest.v)}</div><div class="sub">${esc(hottest.name)} · ${hottest.what}</div></div>` : ''}
+    ${wallSummary()}
     ${power ? `<div class="card stat"><div class="label">Measured power</div><div class="value">${Math.round(power)}<small>W</small></div><div class="sub">CPU + GPU packages</div></div>` : ''}
-  </div><div class="grid nodes">`;
+  </div>${plugStrip()}<div class="grid nodes">`;
 
   for (const n of S.nodes) h += nodeCard(n);
   h += '</div>';
@@ -336,6 +345,8 @@ function nodeCard(n) {
       ['Net ↑', n.net.txBps, fmtRate],
       ['Disk R', n.diskR, fmtRate],
       ['Disk W', n.diskW, fmtRate],
+      ['Wall power', wallFor(n.id)?.w, fmtW, 'wall'],
+      ['Energy today', wallFor(n.id)?.today, fmtKWh],
       ['CPU power', n.cpu.powerW, fmtW],
       ['GPU power', g?.powerW, fmtW],
     ])}</div>
@@ -360,7 +371,7 @@ const CHARTS = [
   { id: 'net', title: 'Network', series: [{ key: 'rx', label: 'Down', color: '--c4', fill: true }, { key: 'tx', label: 'Up', color: '--c2' }], opts: { min: 0, fmt: (v, ax) => (ax ? fmtBytes(v, 0) : fmtRate(v)), minHi: 1024 } },
   { id: 'disk', title: 'Disk I/O', series: [{ key: 'dr', label: 'Read', color: '--c2', fill: true }, { key: 'dw', label: 'Write', color: '--c5' }], opts: { min: 0, fmt: (v, ax) => (ax ? fmtBytes(v, 0) : fmtRate(v)), minHi: 1024 } },
   { id: 'gpu', title: 'GPU Load', series: [{ key: 'gu', label: 'GPU', color: '--c3', fill: true }], opts: { min: 0, max: 100, fmt: (v) => v.toFixed(0) + '%' } },
-  { id: 'power', title: 'Power Draw', series: [{ key: 'cp', label: 'CPU', color: '--c1', fill: true }, { key: 'gp', label: 'GPU', color: '--c3' }], opts: { min: 0, fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + ' W', minHi: 10 } },
+  { id: 'power', title: 'Power Draw', series: [{ key: 'wp', label: 'Wall', color: '--c4', fill: true }, { key: 'cp', label: 'CPU', color: '--c1' }, { key: 'gp', label: 'GPU', color: '--c3' }], opts: { min: 0, fmt: (v) => v.toFixed(v < 10 ? 1 : 0) + ' W', minHi: 10 } },
 ];
 
 function mountDetail() {
@@ -459,6 +470,7 @@ function renderDetail() {
   $('#d-tiles').innerHTML = [
     tile('CPU', fmtPct(st.cpu.usage), `${st.cpu.cores}C / ${st.cpu.threads}T${st.cpu.load ? ' · load ' + st.cpu.load[0].toFixed(2) : ''}`),
     isNum(st.cpu.tempC) ? tile('CPU temp', fmtTemp(st.cpu.tempC), fmtMHz(st.cpu.freqMHz), tempCls(st.cpu.tempC)) : tile('CPU clock', fmtMHz(st.cpu.freqMHz), 'average'),
+    wallFor(D.node.id) ? tile('Wall power', fmtW(wallFor(D.node.id).w), `today ${fmtKWh(wallFor(D.node.id).today)} · month ${fmtKWh(wallFor(D.node.id).month)}`, 'wall') : '',
     isNum(st.cpu.powerW) ? tile('CPU power', fmtW(st.cpu.powerW), 'package') : '',
     tile('Memory', fmtPct(st.memory.usedPercent), `${fmtBytes(st.memory.used)} / ${fmtBytes(st.memory.total)}`),
     g ? tile('GPU', fmtPct(g.usage), [isNum(g.tempC) ? `<span class="${tempCls(g.tempC)}">${fmtTemp(g.tempC)}</span>` : '', isNum(g.powerW) ? fmtW(g.powerW) : ''].filter(Boolean).join(' · ')) : '',
@@ -816,8 +828,74 @@ $('#btn-logout').onclick = async () => {
   location.replace('/login');
 };
 
+function wallSummary() {
+  const on = (S.plugs || []).filter((p) => p.online && isNum(p.powerW));
+  if (!on.length) return '';
+  const w = on.reduce((a, p) => a + p.powerW, 0), today = on.reduce((a, p) => a + (p.todayWh || 0), 0);
+  return `<div class="card stat"><div class="label">Wall power</div><div class="value wall">${Math.round(w)}<small>W</small></div><div class="sub">${on.length} plug${on.length > 1 ? 's' : ''} · today ${fmtKWh(today)}</div></div>`;
+}
+
+// One chip per plug: live watts, today's energy, and which machine it feeds.
+function plugStrip() {
+  const ps = S.plugs || [];
+  if (!ps.length) return '';
+  const nodeName = (id) => S.nodes.find((n) => n.id === id)?.name;
+  return `<div class="plug-strip">${ps.map((p) => `<div class="plug-chip ${p.online ? '' : 'off'}" title="${esc(p.error || (p.model ? p.model + ' · ' + p.host : p.host))}">
+    <span class="dot ${p.online ? (p.on === false ? '' : 'on') : 'off'}"></span>
+    <span class="pc-name">⚡ ${esc(p.name)}${nodeName(p.nodeId) ? ` <span class="dim">→ ${esc(nodeName(p.nodeId))}</span>` : ''}</span>
+    <b class="num">${p.online ? (p.on === false ? 'off' : fmtW(p.powerW)) : 'offline'}</b>
+    ${p.online && isNum(p.todayWh) ? `<span class="dim num">${fmtKWh(p.todayWh)} today</span>` : ''}
+  </div>`).join('')}</div>`;
+}
+
+function plugsSection() {
+  const info = S.plugInfo || { configured: false, plugs: [] };
+  const nodeOpts = (sel) => `<option value="">— not linked —</option>` + S.nodes.map((n) => `<option value="${n.id}" ${n.id === sel ? 'selected' : ''}>${esc(n.name)}</option>`).join('');
+  setTimeout(() => {
+    const reload = async () => { S.plugInfo = await api('/api/plugs'); S.plugs = S.plugInfo.plugs; openSettings(); setTimeout(() => $('#plugs-sec')?.scrollIntoView(), 30); };
+    $('#tapo-save').onclick = async () => {
+      try {
+        await api('/api/plugs/account', { method: 'PUT', body: JSON.stringify({ email: $('#tapo-email').value, password: $('#tapo-pass').value }) });
+        toast('Tapo account saved'); reload();
+      } catch (e) { toast(e.message); }
+    };
+    $('#plug-add').onclick = async () => {
+      try {
+        await api('/api/plugs', { method: 'POST', body: JSON.stringify({ name: $('#plug-name').value, host: $('#plug-host').value, nodeId: $('#plug-node').value }) });
+        toast('Plug added'); reload();
+      } catch (e) { toast(e.message); }
+    };
+    $$('[data-plug-node]').forEach((sel) => sel.onchange = async () => {
+      const p = info.plugs.find((x) => x.id === sel.dataset.plugNode);
+      await api('/api/plugs/' + p.id, { method: 'PUT', body: JSON.stringify({ name: p.name, nodeId: sel.value }) }).catch((e) => toast(e.message));
+      toast('Saved');
+    });
+    $$('[data-plug-del]').forEach((b) => b.onclick = async () => {
+      if (!confirm('Remove this plug from Sauron?')) return;
+      await api('/api/plugs/' + b.dataset.plugDel, { method: 'DELETE' }).catch((e) => toast(e.message));
+      reload();
+    });
+  });
+  return `<div class="help" id="plugs-sec"><p><b>Power plugs (Tapo P110 / P115)</b> — show each machine's power at the wall.</p></div>
+    ${info.configured ? `<div class="acct-status"><span class="dot on"></span>Tapo account: <b>${esc(info.email)}</b></div>` : '<div class="notes">Enter the email and password of the Tapo app account the plugs are set up with. Sauron talks to the plugs directly on your network (no cloud) and stores only a hash derived from them, never the password.</div>'}
+    <div class="row"><div class="field" style="flex:1"><label>Tapo account email</label><input id="tapo-email" autocomplete="off" value="${esc(info.email || '')}"></div>
+      <div class="field" style="flex:1"><label>Tapo password${info.configured ? ' (re-enter to change)' : ''}</label><input id="tapo-pass" type="password" autocomplete="off"></div></div>
+    <div class="row end"><button class="btn" id="tapo-save">${info.configured ? 'Update account' : 'Save account'}</button></div>
+    ${info.plugs.length ? `<div class="table-wrap"><table><thead><tr><th>Plug</th><th>Status</th><th>Machine</th><th></th></tr></thead><tbody>
+      ${info.plugs.map((p) => `<tr><td><div class="chip-name">${esc(p.name)}</div><div class="sub-text">${esc(p.host)}${p.model ? ' · ' + esc(p.model) : ''}</div></td>
+        <td>${p.online ? `<span class="cool">● ${fmtW(p.powerW)}</span>` : `<span class="hot" style="white-space:normal">${esc(p.error || 'connecting…')}</span>`}</td>
+        <td><select class="search" style="width:auto" data-plug-node="${p.id}">${nodeOpts(p.nodeId)}</select></td>
+        <td><button class="btn sm danger" data-plug-del="${p.id}">Remove</button></td></tr>`).join('')}
+    </tbody></table></div>` : ''}
+    <div class="row" style="margin-top:10px"><div class="field" style="flex:1"><label>Plug name</label><input id="plug-name" placeholder="Rack plug"></div>
+      <div class="field" style="flex:1"><label>Plug IP address</label><input id="plug-host" placeholder="plug's LAN IP"></div>
+      <div class="field" style="flex:1"><label>Machine it powers</label><select class="search" style="width:100%;padding:9px 12px" id="plug-node">${nodeOpts('')}</select></div></div>
+    <div class="row end"><button class="btn primary" id="plug-add">Add plug</button></div>
+    <div class="help"><p class="dim">Tips: give each plug a fixed IP in your router. If a plug says "login rejected", open the Tapo app → Me → Third-Party Services and turn on <b>Third-Party Compatibility</b>.</p></div>`;
+}
+
 function openSettings() {
-  openModal('Install & settings', `${accountSection()}<hr class="sep">${installSection(true)}<hr class="sep">
+  openModal('Install & settings', `${accountSection()}<hr class="sep">${plugsSection()}<hr class="sep">${installSection(true)}<hr class="sep">
     <div class="help"><p><b>Agent token</b> — shared secret every Nazgûl must present. Set <code>TOKEN</code> in docker-compose to choose your own.</p></div>
     ${codeBox(S.cfg.token)}
     <div class="help" style="margin-top:12px"><p class="dim">Sauron v${esc(S.cfg.version)} · refreshing every ${S.cfg.pollMs / 1000}s (change it top-right) · ${S.cfg.historyMin || 60} min of history</p></div>`);
@@ -857,7 +935,8 @@ async function tick() {
   if (S.busy || pointerHeld) return;
   S.busy = true;
   try {
-    S.nodes = await api('/api/overview');
+    [S.nodes, S.plugInfo] = await Promise.all([api('/api/overview'), api('/api/plugs').catch(() => null)]);
+    S.plugs = S.plugInfo?.plugs || [];
     renderTabs();
     if (S.route.page === 'overview') {
       renderOverview();

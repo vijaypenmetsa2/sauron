@@ -40,6 +40,7 @@ type Point struct {
 	DiskR    float64  `json:"dr"`
 	DiskW    float64  `json:"dw"`
 	DiskTemp *float64 `json:"dt,omitempty"`
+	Wall     *float64 `json:"wp,omitempty"` // wall power from a linked smart plug
 }
 
 type MinMax struct {
@@ -61,6 +62,7 @@ type nodeState struct {
 }
 
 type store struct {
+	wall   func(nodeID string) *float64 // set when smart plugs are configured
 	cfg    config
 	pollMs atomic.Int64
 	wake   chan struct{} // closed & replaced when the interval changes
@@ -348,6 +350,9 @@ func (s *store) poll(ctx context.Context, n *nodeState) {
 	if len(st.GPUs) > 0 {
 		g := st.GPUs[0]
 		p.GPUTemp, p.GPUUsage, p.GPUPower = g.TempC, g.Usage, g.PowerW
+	}
+	if s.wall != nil {
+		p.Wall = s.wall(n.ID)
 	}
 	n.hist = append(n.hist, p)
 	cut := p.T - int64(s.cfg.HistoryMin)*60_000

@@ -120,6 +120,20 @@ After that, remove the node in the dashboard (**Edit / Remove** on its page).
 
 The Min/Max columns in the sensor tables are tracked by Sauron from the time it starts.
 
+## Wall power: Tapo smart plugs
+
+Sauron can read TP-Link Tapo energy-monitoring plugs (P110, P115, P110M) directly on your network. No cloud, and no agent needed on the plug.
+
+1. Open ⚙ Settings → **Power plugs** and enter the email and password of the Tapo app account the plugs are set up with.
+2. Add each plug by its LAN IP address and pick the machine it powers.
+
+The overview then shows total wall power and today's energy, a live chip for each plug, and a "Wall power" row on each linked machine's card. The machine's page gets a Wall power tile and a Wall line in its Power Draw chart.
+
+- Give each plug a fixed IP in your router.
+- If a plug reports "login rejected", turn on **Third-Party Compatibility** in the Tapo app (Me → Third-Party Services).
+- The Sauron container must be able to reach the plugs on your LAN.
+- The Tapo password is never stored. Sauron keeps only the hash the plug's local protocol (KLAP v2) needs, in `data/tapo.json` (mode 0600).
+
 ## Resource use
 
 - The agent caps itself with a 40 MB Go soft memory limit and aggressive GC. Measured on a typical 8-core desktop at the fastest 0.5 s rate: about 28 MB of RAM and 1.25% of one core, which is under 0.1% of the whole CPU.

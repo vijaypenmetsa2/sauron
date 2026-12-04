@@ -83,7 +83,9 @@ func main() {
 	st.startAll()
 
 	mux := http.NewServeMux()
-	api := &apiHandler{cfg: cfg, st: st}
+	plugs := newPlugMgr(cfg.DataDir, st.interval)
+	st.wall = plugs.wallPower
+	api := &apiHandler{cfg: cfg, st: st, plugs: plugs}
 	auth := newAuth(cfg.DataDir)
 
 	// Protected (UI + management API)
@@ -96,6 +98,11 @@ func main() {
 	prot.HandleFunc("DELETE /api/nodes/{id}", api.deleteNode)
 	prot.HandleFunc("POST /api/nodes/order", api.reorder)
 	prot.HandleFunc("PUT /api/settings", api.putSettings)
+	prot.HandleFunc("GET /api/plugs", plugs.handleList)
+	prot.HandleFunc("PUT /api/plugs/account", plugs.handleAccount)
+	prot.HandleFunc("POST /api/plugs", plugs.handleAdd)
+	prot.HandleFunc("PUT /api/plugs/{id}", plugs.handleUpdate)
+	prot.HandleFunc("DELETE /api/plugs/{id}", plugs.handleDelete)
 	prot.HandleFunc("PUT /api/account", auth.handleAccount)
 	prot.HandleFunc("POST /api/login", auth.handleLogin)
 	prot.HandleFunc("POST /api/logout", auth.handleLogout)
