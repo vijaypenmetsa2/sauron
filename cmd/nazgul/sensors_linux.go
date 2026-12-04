@@ -16,7 +16,9 @@ import (
 func platformInit() {}
 
 func wantDiskIO(name string) bool {
-	for _, p := range []string{"loop", "ram", "zram", "zd", "sr", "fd", "nbd"} {
+	// Physical disks only: dm-* (LVM/crypt) and md* (RAID) sit on top of real
+	// disks and would double-count I/O.
+	for _, p := range []string{"loop", "ram", "zram", "zd", "sr", "fd", "nbd", "dm-", "md", "rbd", "drbd"} {
 		if strings.HasPrefix(name, p) {
 			return false
 		}

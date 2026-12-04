@@ -31,7 +31,7 @@ Settings live in `docker-compose.yml` as environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PASSWORD` | *(none)* | Turns on basic auth for the dashboard |
+| `USERNAME` / `PASSWORD` | *(none)* | Optional: create the dashboard login on first start. The easier way is ⚙ Settings → Login. |
 | `TOKEN` | generated, saved in `./data/token` | Shared secret that agents require |
 | `PUBLIC_URL` | URL you browse with | Address the install commands tell agents to use |
 | `POLL_INTERVAL` | `2s` | Starting refresh rate. Change it live with the ⟳ picker in the top bar (0.5 s to 5 s). The choice is saved, and agents switch their sampling rate to match. |
@@ -68,7 +68,22 @@ The installer:
 Optional flags: `--port 9877`, `--name my-host`, `--no-register` (PowerShell: `-Port`, `-Name`, `-NoRegister`).
 You can also add a machine by hand with **＋ Nazgûl → Add by address**.
 
-## 3. Uninstall: one line
+## 3. Update: one line
+
+When a Nazgûl is older than Sauron, it shows **⬆ update available** in the dashboard. Update it in place (its token and port are kept):
+
+```sh
+curl -fsSL http://SAURON:8666/update.sh | sudo sh      # Linux / macOS
+```
+```powershell
+irm http://SAURON:8666/update.ps1 | iex                # Windows (Administrator)
+```
+```sh
+sudo docker restart nazgul                             # Docker / Synology (re-downloads on start)
+```
+To update Sauron itself, redeploy the stack (in Dockhand: sync or redeploy the Git stack).
+
+## 4. Uninstall: one line
 
 ```sh
 curl -fsSL http://SAURON:8666/uninstall.sh | sudo sh
@@ -116,7 +131,12 @@ The Min/Max columns in the sensor tables are tracked by Sauron from the time it 
 
 - Agents reject any request that doesn't carry the token (`Authorization: Bearer …`).
 - Agent traffic is plain HTTP. Keep it on Tailscale or your LAN, and don't expose port 9877 to the internet.
-- Set `PASSWORD` if other people can reach the Sauron dashboard, because the dashboard shows the token.
+- **Dashboard login:** open ⚙ Settings → Login and set a username and password. After that, everything except the installer downloads needs a sign-in.
+  - The password is stored only as a salted PBKDF2-HMAC-SHA256 hash (600,000 rounds) in `data/auth.json` (mode 0600).
+  - Sessions are random 256-bit tokens in an HttpOnly, SameSite=Strict cookie, valid for 30 days. Changing the password signs out every other browser.
+  - After 5 wrong passwords, that IP is locked out for 1 minute, doubling on each further miss up to about an hour. Cross-origin requests that try to change anything are rejected.
+  - **Forgot the password?** Delete `data/auth.json` and restart Sauron.
+- Turn the login on if anyone else can reach the dashboard, because the dashboard shows the agent token.
 
 ## Agent CLI
 

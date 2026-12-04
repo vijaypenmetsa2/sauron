@@ -316,10 +316,11 @@ func (c *collector) collect() {
 		if d.Model != "" {
 			label = d.Name + " (" + d.Model + ")"
 		}
-		s.Sensors = append(s.Sensors, model.Sensor{Chip: "Drives (SMART)", Label: label, Type: "temp", Value: *d.TempC, Unit: "°C"})
-		if !have[d.Name] {
-			s.DiskTemps = append(s.DiskTemps, model.DiskTemp{Name: d.Name, TempC: *d.TempC})
+		if have[d.Name] {
+			continue // the kernel already reports this drive's temperature
 		}
+		s.Sensors = append(s.Sensors, model.Sensor{Chip: "Drives (SMART)", Label: label, Type: "temp", Value: *d.TempC, Unit: "°C"})
+		s.DiskTemps = append(s.DiskTemps, model.DiskTemp{Name: d.Name, TempC: *d.TempC})
 	}
 	sort.Slice(s.DiskTemps, func(i, j int) bool { return s.DiskTemps[i].Name < s.DiskTemps[j].Name })
 	for i := range s.DiskIO {

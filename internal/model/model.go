@@ -1,6 +1,9 @@
 // Package model holds the JSON shapes shared by Nazgul (agent) and Sauron (server).
 package model
 
+// Version is shared by Sauron and Nazgul; Sauron flags agents running an older one.
+const Version = "1.1.0"
+
 // Stats is one full snapshot reported by a Nazgul agent.
 type Stats struct {
 	Version     string     `json:"version"`

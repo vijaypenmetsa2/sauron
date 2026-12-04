@@ -10,7 +10,8 @@ services:
       - ./data:/data
     environment:
       - POLL_INTERVAL=2s             # default refresh rate; change it live in the UI (0.5s-5s)
-      # - PASSWORD=changeme          # protect the dashboard (user: anything, password: this)
+      # - USERNAME=admin             # optional: create the dashboard login on first start
+      # - PASSWORD=changeme          #   (or set it in the UI: Settings -> Login)
       # - TOKEN=your-own-secret      # otherwise one is generated and saved in ./data/token
       # - PUBLIC_URL=http://<tailscale-ip>:8666   # URL agents use to reach Sauron (defaults to the URL you browse with)
       # - HISTORY_MINUTES=60         # history kept in memory per node

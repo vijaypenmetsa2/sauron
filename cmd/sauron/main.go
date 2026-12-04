@@ -3,7 +3,6 @@ package main
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -17,9 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"mordor/internal/model"
 )
 
-const version = "1.0.0"
+const version = model.Version
 
 //go:embed web
 var webFS embed.FS
@@ -33,7 +34,6 @@ type config struct {
 	BinDir       string
 	Token        string
 	PublicURL    string
-	Password     string
 	PollInterval time.Duration // default; the UI can change it (saved in settings.json)
 	HistoryMin   int
 }
@@ -52,7 +52,6 @@ func loadConfig() config {
 		BinDir:    env("BIN_DIR", "/app/bin"),
 		Token:     os.Getenv("TOKEN"),
 		PublicURL: strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"),
-		Password:  os.Getenv("PASSWORD"),
 	}
 	c.PollInterval, _ = time.ParseDuration(env("POLL_INTERVAL", "2s"))
 	c.PollInterval = clampPoll(c.PollInterval)
@@ -85,6 +84,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	api := &apiHandler{cfg: cfg, st: st}
+	auth := newAuth(cfg.DataDir)
 
 	// Protected (UI + management API)
 	prot := http.NewServeMux()
@@ -96,14 +96,27 @@ func main() {
 	prot.HandleFunc("DELETE /api/nodes/{id}", api.deleteNode)
 	prot.HandleFunc("POST /api/nodes/order", api.reorder)
 	prot.HandleFunc("PUT /api/settings", api.putSettings)
+	prot.HandleFunc("PUT /api/account", auth.handleAccount)
+	prot.HandleFunc("POST /api/login", auth.handleLogin)
+	prot.HandleFunc("POST /api/logout", auth.handleLogout)
+	prot.HandleFunc("GET /api/session", auth.handleSession)
 	sub, _ := fs.Sub(webFS, "web")
+	prot.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
+		if !auth.enabled() {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		b, _ := fs.ReadFile(sub, "login.html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(b)
+	})
 	prot.Handle("GET /", http.FileServer(http.FS(sub)))
-	mux.Handle("/", basicAuth(cfg.Password, prot))
+	mux.Handle("/", securityHeaders(auth.protect(prot)))
 
 	// Public (used by install one-liners; registration needs the token)
 	mux.HandleFunc("POST /api/register", api.register)
 	mux.HandleFunc("GET /download/{file}", api.download)
-	for _, s := range []string{"install.sh", "uninstall.sh", "install.ps1", "uninstall.ps1", "docker-entry.sh"} {
+	for _, s := range []string{"install.sh", "uninstall.sh", "update.sh", "install.ps1", "uninstall.ps1", "update.ps1", "docker-entry.sh"} {
 		name := s
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) { api.script(w, r, name) })
 	}
@@ -115,17 +128,11 @@ func main() {
 	log.Fatal(srv.ListenAndServe())
 }
 
-func basicAuth(pass string, h http.Handler) http.Handler {
-	if pass == "" {
-		return h
-	}
+func securityHeaders(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, p, ok := r.BasicAuth()
-		if !ok || subtle.ConstantTimeCompare([]byte(p), []byte(pass)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="Sauron"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "same-origin")
 		h.ServeHTTP(w, r)
 	})
 }

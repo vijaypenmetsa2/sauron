@@ -238,3 +238,18 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
   .nodes, .charts, .two, .gpus { grid-template-columns: 1fr; }
   .brand-name { display: none; }
 }
+
+/* login page */
+.login-body { display: flex; min-height: 100vh; align-items: center; justify-content: center;
+  background: radial-gradient(700px 420px at 50% 30%, rgba(212, 0, 0, .16), transparent 70%), var(--bg); }
+.login-wrap { width: 100%; padding: 24px; display: flex; justify-content: center; }
+.login-card { width: min(380px, 100%); background: linear-gradient(180deg, var(--card), var(--bg2)); border: 1px solid var(--line2);
+  border-radius: 18px; padding: 30px 28px 26px; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); text-align: center; }
+.login-card .field { text-align: left; }
+.login-eye { width: 120px; height: 74px; filter: drop-shadow(0 0 24px rgba(230, 0, 0, .55)); animation: glow 4s ease-in-out infinite; }
+.login-title { font-weight: 800; letter-spacing: .3em; font-size: 20px; margin: 10px 0 4px; }
+.login-sub { color: var(--muted); font-size: 13px; margin-bottom: 22px; }
+.login-btn { width: 100%; padding: 10px; margin-top: 6px; font-size: 14px; }
+.login-btn:disabled { opacity: .6; cursor: wait; }
+.login-err { color: var(--hot); font-size: 13px; margin: 2px 0 10px; text-align: left; }
+.acct-status { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }

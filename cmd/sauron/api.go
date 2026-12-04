@@ -49,6 +49,7 @@ type nodeSummary struct {
 	Proxmox   *[2]int          `json:"proxmox,omitempty"` // running, total
 	Drives    *[2]int          `json:"drives,omitempty"`  // total, failing
 	Spark     []Point          `json:"spark"`
+	Version   string           `json:"version,omitempty"` // agent version
 }
 
 func (a *apiHandler) overview(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +58,7 @@ func (a *apiHandler) overview(w http.ResponseWriter, r *http.Request) {
 		n.mu.RLock()
 		s := nodeSummary{Node: n.Node, Online: n.online, LastSeen: n.lastSeen, Error: n.lastErr, LatencyMs: n.latencyMs}
 		if st := n.stats; st != nil {
+			s.Version = st.Version
 			h, c, m := st.Host, st.CPU, st.Memory
 			c.PerCore, c.PerCoreFreq = nil, nil
 			s.Host, s.CPU, s.Memory = &h, &c, &m

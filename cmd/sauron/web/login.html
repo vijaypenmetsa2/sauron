@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sauron · Sign in</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="login-body">
+  <main class="login-wrap">
+    <form class="login-card" id="login" autocomplete="on">
+      <img src="favicon.svg" alt="" class="login-eye">
+      <div class="login-title">SAURON</div>
+      <div class="login-sub">The Eye is watching. Identify yourself.</div>
+      <div class="field"><label for="u">Username</label><input id="u" name="username" autocomplete="username" required autofocus></div>
+      <div class="field"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required></div>
+      <div class="login-err" id="err" hidden></div>
+      <button class="btn primary login-btn" id="go" type="submit">Sign in</button>
+    </form>
+  </main>
+  <script src="login.js"></script>
+</body>
+</html>

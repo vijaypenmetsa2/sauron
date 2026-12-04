@@ -61,10 +61,15 @@ const osName = (h) => {
 };
 const maxOf = (arr) => arr.reduce((m, v) => (isNum(v) && (m === null || v > m) ? v : m), null);
 
+// kvRows renders label/value pairs, skipping any whose value is missing.
+const kvRows = (rows) => rows.filter(([, v]) => isNum(v)).map(([label, v, fmt, cls]) => `<div><span>${label}</span><span class="${cls || ''}">${fmt(v)}</span></div>`).join('');
+const outdated = (ver) => ver && S.cfg && S.cfg.version && ver !== S.cfg.version;
+
 /* ---------------- api ---------------- */
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && !path.startsWith('/api/account')) { location.replace('/login'); throw new Error('login required'); }
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
@@ -288,8 +293,8 @@ function renderOverview() {
     <div class="card stat"><div class="label">Average CPU</div><div class="value">${fmtPct(avgCpu)}</div><div class="sub">${on.reduce((a, n) => a + (n.cpu.threads || 0), 0)} threads total</div></div>
     <div class="card stat"><div class="label">Memory</div><div class="value">${memT ? Math.round((memU / memT) * 100) : '—'}<small>%</small></div><div class="sub">${fmtBytes(memU)} / ${fmtBytes(memT)}</div></div>
     <div class="card stat"><div class="label">Network ↓ / ↑</div><div class="value" style="font-size:19px">${fmtRate(rx)}</div><div class="sub">↑ ${fmtRate(tx)}</div></div>
-    <div class="card stat"><div class="label">Hottest</div><div class="value ${tempCls(hottest?.v)}">${fmtTemp(hottest?.v)}</div><div class="sub">${hottest ? esc(hottest.name) + ' · ' + hottest.what : 'no sensors'}</div></div>
-    <div class="card stat"><div class="label">Measured power</div><div class="value">${power ? Math.round(power) : '—'}<small>W</small></div><div class="sub">CPU + GPU packages</div></div>
+    ${hottest ? `<div class="card stat"><div class="label">Hottest</div><div class="value ${tempCls(hottest.v)}">${fmtTemp(hottest.v)}</div><div class="sub">${esc(hottest.name)} · ${hottest.what}</div></div>` : ''}
+    ${power ? `<div class="card stat"><div class="label">Measured power</div><div class="value">${Math.round(power)}<small>W</small></div><div class="sub">CPU + GPU packages</div></div>` : ''}
   </div><div class="grid nodes">`;
 
   for (const n of S.nodes) h += nodeCard(n);
@@ -310,7 +315,7 @@ function nodeCard(n) {
   const diskT = maxOf((n.diskTemps || []).map((d) => d.tempC));
   const gpuGauge = g
     ? gauge(g.usage, 'GPU', g.tempC != null ? `<span class="${tempCls(g.tempC)}">${fmtTemp(g.tempC)}</span>` : '', 'var(--c3)')
-    : gauge(n.memory.swapTotal ? (n.memory.swapUsed / n.memory.swapTotal) * 100 : null, 'Swap', fmtBytes(n.memory.swapUsed), 'var(--c3)');
+    : n.memory.swapTotal ? gauge((n.memory.swapUsed / n.memory.swapTotal) * 100, 'Swap', fmtBytes(n.memory.swapUsed), 'var(--c3)') : '';
   return `<a class="card node-card ${n.online ? '' : 'offline'}" href="#/node/${n.id}">
     <div class="nc-head">
       <span class="dot ${n.online ? 'on' : 'off'}"></span>
@@ -322,24 +327,26 @@ function nodeCard(n) {
       ${gauge(n.memory.usedPercent, 'RAM', fmtBytes(n.memory.used, 1), 'var(--c2)')}
       ${gpuGauge}
     </div>
-    <div class="kv">
-      <div><span>CPU temp</span><span class="${tempCls(n.cpu.tempC)}">${fmtTemp(n.cpu.tempC)}</span></div>
-      <div><span>GPU temp</span><span class="${tempCls(g?.tempC)}">${fmtTemp(g?.tempC)}</span></div>
-      <div><span>Clock</span><span>${fmtMHz(n.cpu.freqMHz)}</span></div>
-      <div><span>Disk temp</span><span class="${tempCls(diskT)}">${fmtTemp(diskT)}</span></div>
-      <div><span>Net ↓</span><span>${fmtRate(n.net.rxBps)}</span></div>
-      <div><span>Net ↑</span><span>${fmtRate(n.net.txBps)}</span></div>
-      <div><span>Disk R</span><span>${fmtRate(n.diskR)}</span></div>
-      <div><span>Disk W</span><span>${fmtRate(n.diskW)}</span></div>
-      ${n.cpu.powerW != null || g?.powerW != null ? `<div><span>CPU power</span><span>${fmtW(n.cpu.powerW)}</span></div><div><span>GPU power</span><span>${fmtW(g?.powerW)}</span></div>` : ''}
-    </div>
+    <div class="kv">${kvRows([
+      ['CPU temp', n.cpu.tempC, fmtTemp, tempCls(n.cpu.tempC)],
+      ['GPU temp', g?.tempC, fmtTemp, tempCls(g?.tempC)],
+      ['Clock', n.cpu.freqMHz > 0 ? n.cpu.freqMHz : null, fmtMHz],
+      ['Disk temp', diskT, fmtTemp, tempCls(diskT)],
+      ['Net ↓', n.net.rxBps, fmtRate],
+      ['Net ↑', n.net.txBps, fmtRate],
+      ['Disk R', n.diskR, fmtRate],
+      ['Disk W', n.diskW, fmtRate],
+      ['CPU power', n.cpu.powerW, fmtW],
+      ['GPU power', g?.powerW, fmtW],
+    ])}</div>
     ${mainDisks.map((d) => `<div class="disk-row"><div class="top"><span>${esc(d.mount)}</span><span><b>${fmtBytes(d.used)}</b> / ${fmtBytes(d.total)}</span></div>${bar(d.usedPercent)}</div>`).join('')}
     <canvas class="spark" id="spark-${n.id}"></canvas>
     <div class="nc-badges">
       ${n.docker ? `<span class="badge accent">🐳 ${n.docker[0]}/${n.docker[1]} containers</span>` : ''}
       ${n.proxmox ? `<span class="badge accent">▣ ${n.proxmox[0]}/${n.proxmox[1]} guests</span>` : ''}
       ${(n.gpus || []).length > 1 ? `<span class="badge">${n.gpus.length} GPUs</span>` : ''}
-      ${n.drives ? `<span class="badge ${n.drives[1] ? '' : 'accent'}" ${n.drives[1] ? 'style="color:var(--hot);border-color:var(--hot)"' : ''}>🖴 ${n.drives[0]} drives${n.drives[1] ? ' · ' + n.drives[1] + ' failing' : ' healthy'}</span>` : ''}
+      ${n.drives ? `<span class="badge ${n.drives[1] ? '' : 'accent'}" ${n.drives[1] ? 'style="color:var(--hot);border-color:var(--hot)"' : ''}>${n.drives[1] ? '⚠ ' + n.drives[1] + ' of ' + n.drives[0] + (n.drives[0] === 1 ? ' drive' : ' drives') + ' failing' : '✓ ' + n.drives[0] + (n.drives[0] === 1 ? ' drive' : ' drives') + ' healthy'}</span>` : ''}
+      ${outdated(n.version) ? `<span class="badge" style="color:var(--warn);border-color:rgba(255,197,61,.4)">⬆ update available</span>` : ''}
       <span class="badge">${n.cpu.threads} threads</span>
     </div>
     ${!n.online && n.error ? `<div class="err">${esc(n.error)}</div>` : ''}
@@ -436,7 +443,7 @@ function renderDetail() {
     <h1>${esc(n.name)}</h1>
     <div class="meta">
       <span>${esc(n.address)}</span>
-      ${st ? `<span>${esc(osName(h))} · ${esc(h.arch)}</span><span>Kernel ${esc(h.kernel)}</span><span>Up ${fmtUptime(h.uptime)}</span><span>${h.procs} processes</span><span>Nazgûl v${esc(st.version)}</span>` : ''}
+      ${st ? `<span>${esc(osName(h))} · ${esc(h.arch)}</span><span>Kernel ${esc(h.kernel)}</span><span>Up ${fmtUptime(h.uptime)}</span><span>${h.procs} processes</span><span>Nazgûl v${esc(st.version)}${outdated(st.version) ? ` · <a href="#" onclick="openUpdate();return false" style="color:var(--warn)">update to v${esc(S.cfg.version)}</a>` : ''}</span>` : ''}
       <span>${D.online ? D.latencyMs + ' ms' : '<span class="hot">offline</span> · last seen ' + ago(D.lastSeen)}</span>
     </div>
     <div class="actions"><button class="btn sm" onclick="openEdit()">Edit</button><button class="btn sm danger" onclick="removeNode()">Remove</button></div>
@@ -451,10 +458,10 @@ function renderDetail() {
   const tile = (label, value, sub = '', cls = '') => `<div class="card stat"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="sub">${sub}</div></div>`;
   $('#d-tiles').innerHTML = [
     tile('CPU', fmtPct(st.cpu.usage), `${st.cpu.cores}C / ${st.cpu.threads}T${st.cpu.load ? ' · load ' + st.cpu.load[0].toFixed(2) : ''}`),
-    tile('CPU temp', fmtTemp(st.cpu.tempC), fmtMHz(st.cpu.freqMHz), tempCls(st.cpu.tempC)),
-    tile('CPU power', fmtW(st.cpu.powerW), 'package'),
+    isNum(st.cpu.tempC) ? tile('CPU temp', fmtTemp(st.cpu.tempC), fmtMHz(st.cpu.freqMHz), tempCls(st.cpu.tempC)) : tile('CPU clock', fmtMHz(st.cpu.freqMHz), 'average'),
+    isNum(st.cpu.powerW) ? tile('CPU power', fmtW(st.cpu.powerW), 'package') : '',
     tile('Memory', fmtPct(st.memory.usedPercent), `${fmtBytes(st.memory.used)} / ${fmtBytes(st.memory.total)}`),
-    g ? tile('GPU', fmtPct(g.usage), `<span class="${tempCls(g.tempC)}">${fmtTemp(g.tempC)}</span> · ${fmtW(g.powerW)}`) : '',
+    g ? tile('GPU', fmtPct(g.usage), [isNum(g.tempC) ? `<span class="${tempCls(g.tempC)}">${fmtTemp(g.tempC)}</span>` : '', isNum(g.powerW) ? fmtW(g.powerW) : ''].filter(Boolean).join(' · ')) : '',
     tile('Network', fmtRate(st.netTotal.rxBps), '↑ ' + fmtRate(st.netTotal.txBps)),
     tile('Disk I/O', fmtRate(diskR), 'write ' + fmtRate(diskW)),
   ].join('');
@@ -498,12 +505,13 @@ function renderGPU(st) {
         ${m('Load', fmtPct(g.usage), g.usage ?? null, 'purple')}
         ${g.memTotal ? m('VRAM', `${fmtBytes(g.memUsed)} / ${fmtBytes(g.memTotal)}`, memPct, 'purple') : ''}
         ${g.powerW != null ? m('Power', fmtW(g.powerW) + (g.powerLimitW ? ' / ' + fmtW(g.powerLimitW) : ''), pwrPct) : ''}
-        <div class="kv">
-          <div><span>Temp</span><span class="${tempCls(g.tempC)}">${fmtTemp(g.tempC)}</span></div>
-          <div><span>Hot spot</span><span class="${tempCls(g.hotspotC)}">${fmtTemp(g.hotspotC)}</span></div>
-          <div><span>Core clock</span><span>${fmtMHz(g.coreClockMHz)}</span></div>
-          <div><span>Mem clock</span><span>${fmtMHz(g.memClockMHz)}</span></div>
-          <div><span>Fan</span><span>${fmtPct(g.fanPercent, 0)}</span></div>
+        <div class="kv">${kvRows([
+          ['Temp', g.tempC, fmtTemp, tempCls(g.tempC)],
+          ['Hot spot', g.hotspotC, fmtTemp, tempCls(g.hotspotC)],
+          ['Core clock', g.coreClockMHz, fmtMHz],
+          ['Mem clock', g.memClockMHz, fmtMHz],
+          ['Fan', g.fanPercent, (v) => fmtPct(v, 0)],
+        ])}
         </div>
       </div></div>`;
   }).join('') + '</div>';
@@ -707,6 +715,9 @@ function cmds(url, token) {
       - /var/run/docker.sock:/var/run/docker.sock
     command: sh -c "wget -qO- ${url}/docker-entry.sh | sh -s -- --token ${token}"`,
     undocker: `sudo docker rm -f nazgul`,
+    upnix: `curl -fsSL ${url}/update.sh | sudo sh`,
+    upwin: `irm ${url}/update.ps1 | iex`,
+    updocker: `sudo docker restart nazgul`,
   };
 }
 const codeBox = (txt) => `<div class="code"><span>${esc(txt)}</span><button class="btn sm copy">Copy</button></div>`;
@@ -722,7 +733,10 @@ function installSection(withUninstall) {
     $('#cmd-win').innerHTML = codeBox(c.win);
     $('#cmd-docker').innerHTML = codeBox(c.docker);
     $('#cmd-compose').innerHTML = codeBox(c.compose);
-    if (withUninstall) { $('#cmd-unix').innerHTML = codeBox(c.unix); $('#cmd-unwin').innerHTML = codeBox(c.unwin); $('#cmd-undocker').innerHTML = codeBox(c.undocker); }
+    if (withUninstall) {
+      $('#cmd-unix').innerHTML = codeBox(c.unix); $('#cmd-unwin').innerHTML = codeBox(c.unwin); $('#cmd-undocker').innerHTML = codeBox(c.undocker);
+      $('#cmd-upnix').innerHTML = codeBox(c.upnix); $('#cmd-upwin').innerHTML = codeBox(c.upwin); $('#cmd-updocker').innerHTML = codeBox(c.updocker);
+    }
   };
   setTimeout(() => { $('#sauron-url').addEventListener('input', render); render(); });
   return `<div class="field"><label>Sauron address the Nazgûl will use (e.g. its Tailscale IP)</label><input id="sauron-url" value="${esc(url)}"></div>
@@ -732,8 +746,14 @@ function installSection(withUninstall) {
     <div class="help" style="margin-top:12px"><p><b>Synology / NAS / any Docker host</b> — run over SSH (includes drive health via SMART):</p></div><div id="cmd-docker"></div>
     <details class="help" style="margin-top:8px"><summary style="cursor:pointer">…or paste this into Synology Container Manager → Project → Create (docker-compose)</summary><div id="cmd-compose" style="margin-top:8px"></div></details>
     <div class="help" style="margin-top:10px"><p>The agent installs as a boot-time service (systemd / launchd / Windows Service), listens on port 9877, and registers itself here automatically using its Tailscale IP when available.</p></div>
-    ${withUninstall ? `<hr class="sep"><div class="help"><p><b>Uninstall</b> — Linux / macOS:</p></div><div id="cmd-unix"></div><div class="help" style="margin-top:10px"><p>Windows (Administrator PowerShell):</p></div><div id="cmd-unwin"></div><div class="help" style="margin-top:10px"><p>Docker / Synology:</p></div><div id="cmd-undocker"></div>` : ''}`;
+    ${withUninstall ? `<hr class="sep" id="update-cmds">${updateHelp()}<hr class="sep"><div class="help"><p><b>Uninstall</b> — Linux / macOS:</p></div><div id="cmd-unix"></div><div class="help" style="margin-top:10px"><p>Windows (Administrator PowerShell):</p></div><div id="cmd-unwin"></div><div class="help" style="margin-top:10px"><p>Docker / Synology:</p></div><div id="cmd-undocker"></div>` : ''}`;
 }
+
+const updateHelp = () => `<div class="help"><p><b>Update</b> a Nazgûl to this Sauron's version (v${esc(S.cfg.version)}). Keeps its token and port. Linux / macOS:</p></div><div id="cmd-upnix"></div>
+  <div class="help" style="margin-top:10px"><p>Windows (Administrator PowerShell):</p></div><div id="cmd-upwin"></div>
+  <div class="help" style="margin-top:10px"><p>Docker / Synology (re-downloads the agent on start):</p></div><div id="cmd-updocker"></div>`;
+
+window.openUpdate = () => { openSettings(); setTimeout(() => $('#update-cmds')?.scrollIntoView({ behavior: 'smooth' }), 50); };
 
 function openAdd() {
   openModal('Summon a Nazgûl', `${installSection(false)}
@@ -751,8 +771,53 @@ function openAdd() {
 }
 window.openAdd = openAdd;
 
+function accountSection() {
+  const on = S.session?.authEnabled;
+  setTimeout(() => {
+    $('#acct-save').onclick = async () => {
+      const u = $('#acct-user').value.trim(), p1 = $('#acct-pass').value, p2 = $('#acct-pass2').value;
+      if (p1 !== p2) return toast('New passwords do not match');
+      if (!on && p1.length < 8) return toast('Password must be at least 8 characters');
+      try {
+        await api('/api/account', { method: 'PUT', body: JSON.stringify({ username: u, newPassword: p1, currentPassword: $('#acct-cur')?.value || '' }) });
+        S.session = await api('/api/session');
+        renderAuthUI();
+        toast(on ? 'Login updated · other browsers were signed out' : 'Login enabled');
+        openSettings();
+      } catch (e) { toast(e.message); }
+    };
+    const off = $('#acct-off');
+    if (off) off.onclick = async () => {
+      if (!confirm('Turn off the login? Anyone who can reach Sauron will see the dashboard and the agent token.')) return;
+      try {
+        await api('/api/account', { method: 'PUT', body: JSON.stringify({ disable: true, currentPassword: $('#acct-cur').value }) });
+        S.session = await api('/api/session'); renderAuthUI(); toast('Login turned off'); openSettings();
+      } catch (e) { toast(e.message); }
+    };
+  });
+  return `<div class="help"><p><b>Login</b></p></div>
+    ${on ? `<div class="acct-status"><span class="dot on"></span>Login is on · signed in as <b>${esc(S.session.user)}</b></div>`
+         : `<div class="notes">Login is off: anyone who can reach this page sees the dashboard and the agent token. Set a username and password to require sign-in.</div>`}
+    <div class="row"><div class="field" style="flex:1"><label>Username</label><input id="acct-user" autocomplete="username" value="${esc(on ? S.session.user : 'admin')}"></div></div>
+    <div class="row">
+      <div class="field" style="flex:1"><label>${on ? 'New password (leave blank to keep)' : 'Password (min 8 characters)'}</label><input id="acct-pass" type="password" autocomplete="new-password"></div>
+      <div class="field" style="flex:1"><label>Confirm ${on ? 'new ' : ''}password</label><input id="acct-pass2" type="password" autocomplete="new-password"></div>
+    </div>
+    ${on ? `<div class="field"><label>Current password (required to change anything)</label><input id="acct-cur" type="password" autocomplete="current-password"></div>` : ''}
+    <div class="row end">${on ? '<button class="btn danger" id="acct-off">Turn off login</button>' : ''}<button class="btn primary" id="acct-save">${on ? 'Save login' : 'Enable login'}</button></div>
+    <div class="help"><p class="dim">The password is stored only as a salted PBKDF2-SHA256 hash (600,000 rounds) in Sauron's data folder. Sign-ins use a secure HttpOnly cookie, and repeated wrong passwords lock that IP out for a while.</p></div>`;
+}
+
+function renderAuthUI() {
+  $('#btn-logout').hidden = !S.session?.authEnabled;
+}
+$('#btn-logout').onclick = async () => {
+  await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+  location.replace('/login');
+};
+
 function openSettings() {
-  openModal('Install & settings', `${installSection(true)}<hr class="sep">
+  openModal('Install & settings', `${accountSection()}<hr class="sep">${installSection(true)}<hr class="sep">
     <div class="help"><p><b>Agent token</b> — shared secret every Nazgûl must present. Set <code>TOKEN</code> in docker-compose to choose your own.</p></div>
     ${codeBox(S.cfg.token)}
     <div class="help" style="margin-top:12px"><p class="dim">Sauron v${esc(S.cfg.version)} · refreshing every ${S.cfg.pollMs / 1000}s (change it top-right) · ${S.cfg.historyMin || 60} min of history</p></div>`);
@@ -781,8 +846,15 @@ $('#btn-add').onclick = openAdd;
 $('#btn-settings').onclick = openSettings;
 
 /* ---------------- polling ---------------- */
+// Don't rebuild the page while a mouse button is held: replacing the element
+// between mousedown and mouseup swallows the click (noticeable at 0.5s refresh).
+let pointerHeld = false;
+addEventListener('pointerdown', () => { pointerHeld = true; }, true);
+addEventListener('pointerup', () => setTimeout(() => { pointerHeld = false; }, 0), true);
+addEventListener('pointercancel', () => { pointerHeld = false; }, true);
+
 async function tick() {
-  if (S.busy) return;
+  if (S.busy || pointerHeld) return;
   S.busy = true;
   try {
     S.nodes = await api('/api/overview');
@@ -812,6 +884,8 @@ window.addEventListener('resize', () => { if (S.route.page === 'node') drawChart
 
 (async function init() {
   S.range = +localStorage.getItem('range') || S.range;
+  S.session = await api('/api/session').catch(() => ({ authEnabled: false }));
+  renderAuthUI();
   S.cfg = await api('/api/config').catch(() => ({ url: location.origin, token: '?', pollMs: 2000, version: '?' }));
   S.route = parseRoute();
   mount();

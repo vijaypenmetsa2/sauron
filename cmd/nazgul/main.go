@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/kardianos/service"
+
+	"mordor/internal/model"
 )
 
-const version = "1.0.0"
+const version = model.Version
 
 type options struct {
 	port     int
