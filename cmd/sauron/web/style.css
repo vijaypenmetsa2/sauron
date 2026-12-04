@@ -54,7 +54,7 @@ a { color: inherit; text-decoration: none; }
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; }
-.brand-eye { width: 40px; height: 24px; filter: drop-shadow(0 0 6px rgba(255, 59, 48, 0.35)); }
+.brand-eye { width: 72px; height: 18px; filter: drop-shadow(0 0 6px rgba(255, 59, 48, 0.35)); }
 .brand-name { font-weight: 600; letter-spacing: 0.2em; font-size: 14px; }
 /* Tabs wrap onto extra lines instead of scrolling out of reach on narrow screens. */
 .tabs { display: flex; flex-wrap: wrap; gap: 2px; flex: 1 1 320px; min-width: 0; }
@@ -113,7 +113,7 @@ main { padding: 26px 22px 64px; max-width: 1680px; margin: 0 auto; }
 .hot { color: var(--hot); } .warm { color: var(--warn); } .cool { color: var(--ok); }
 .empty { text-align: center; padding: 90px 20px; color: var(--muted); }
 .empty h2 { color: var(--text); font-weight: 600; letter-spacing: -0.02em; margin: 18px 0 6px; }
-.empty .big-eye { width: 140px; height: 86px; filter: drop-shadow(0 0 18px rgba(255, 59, 48, 0.35)); }
+.empty .big-eye { width: 240px; height: 60px; filter: drop-shadow(0 0 18px rgba(255, 59, 48, 0.35)); }
 
 /* ---------- summary tiles ---------- */
 .summary { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 14px; }
@@ -285,7 +285,7 @@ body.editing [data-sort-group] > [data-sort-item].dragging { opacity: 0.45; curs
 .login-card { width: min(380px, 100%); background: var(--card); border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 24px; padding: 34px 30px 28px; box-shadow: 0 40px 100px rgba(0, 0, 0, 0.6); text-align: center; }
 .login-card .field { text-align: left; }
-.login-eye { width: 104px; height: 64px; filter: drop-shadow(0 0 14px rgba(255, 59, 48, 0.4)); }
+.login-eye { width: 200px; height: 50px; filter: drop-shadow(0 0 14px rgba(255, 59, 48, 0.4)); }
 .login-title { font-weight: 600; letter-spacing: 0.28em; font-size: 18px; margin: 14px 0 4px; }
 .login-sub { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
 .login-btn { width: 100%; padding: 10px; margin-top: 8px; font-size: 15px; }
