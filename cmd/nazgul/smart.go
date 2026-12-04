@@ -71,6 +71,9 @@ type smartJSON struct {
 	ModelName    string `json:"model_name"`
 	ModelFamily  string `json:"model_family"`
 	SerialNumber string `json:"serial_number"`
+	SCSIModel    string `json:"scsi_model_name"`
+	SCSIVendor   string `json:"scsi_vendor"`
+	SCSIProduct  string `json:"scsi_product"`
 	Firmware     string `json:"firmware_version"`
 	RotationRate *int   `json:"rotation_rate"`
 	UserCapacity struct {
@@ -111,6 +114,62 @@ type smartJSON struct {
 
 func u64(v uint64) *uint64 { return &v }
 
+// smartMode remembers which -d type worked for each device, so we don't
+// probe twice every cycle.
+var smartMode = map[string]string{}
+
+func inStandby(r *smartJSON) bool {
+	for _, m := range r.Smartctl.Messages {
+		if strings.Contains(strings.ToUpper(m.String), "STANDBY") {
+			return true
+		}
+	}
+	return false
+}
+
+func querySmart(dev, typ string) (smartJSON, bool) {
+	args := []string{"-a", "-j", "-n", "standby"}
+	if typ != "" {
+		args = append(args, "-d", typ)
+	}
+	args = append(args, dev)
+	out, _ := runCmd(15*time.Second, smartctlPath, args...) // non-zero exit is normal for smartctl
+	var r smartJSON
+	return r, json.Unmarshal(out, &r) == nil
+}
+
+// querySmartBest reads a device's SMART data. SATA disks behind a SCSI layer
+// (Synology, many HBAs and USB bridges) are reported by `smartctl --scan` as
+// "scsi", which only returns basic SCSI info. ATA pass-through ("sat")
+// exposes the full attribute table, so try that first.
+func querySmartBest(d smartDev) (smartJSON, bool) {
+	smartMu.Lock()
+	mode, known := smartMode[d.name]
+	smartMu.Unlock()
+	if known {
+		return querySmart(d.name, mode)
+	}
+	if runtime.GOOS == "linux" && (d.typ == "scsi" || d.typ == "") {
+		r, ok := querySmart(d.name, "sat")
+		if ok && (len(r.ATA.Table) > 0 || r.ModelName != "") {
+			smartMu.Lock()
+			smartMode[d.name] = "sat"
+			smartMu.Unlock()
+			return r, true
+		}
+		if ok && inStandby(&r) {
+			return r, true // asleep: don't wake it with another probe; decide next cycle
+		}
+	}
+	r, ok := querySmart(d.name, d.typ)
+	if ok && (r.ModelName != "" || r.SerialNumber != "") { // remember only a real answer, not standby
+		smartMu.Lock()
+		smartMode[d.name] = d.typ
+		smartMu.Unlock()
+	}
+	return r, ok
+}
+
 // collectSmart reads drive health via smartctl if installed.
 // Drives in standby are not woken up (-n standby); their last data is kept.
 func collectSmart() []model.Drive {
@@ -119,25 +178,13 @@ func collectSmart() []model.Drive {
 	}
 	var drives []model.Drive
 	for _, d := range smartDevices() {
-		args := []string{"-a", "-j", "-n", "standby"}
-		if d.typ != "" {
-			args = append(args, "-d", d.typ)
-		}
-		args = append(args, d.name)
-		out, _ := runCmd(15*time.Second, smartctlPath, args...) // non-zero exit is normal for smartctl
 		name := path.Base(d.name)
-		var r smartJSON
-		if json.Unmarshal(out, &r) != nil {
+		r, ok := querySmartBest(d)
+		if !ok {
 			continue
 		}
 		if r.ModelName == "" && r.SerialNumber == "" {
-			standby := false
-			for _, m := range r.Smartctl.Messages {
-				if strings.Contains(strings.ToUpper(m.String), "STANDBY") {
-					standby = true
-				}
-			}
-			if standby {
+			if inStandby(&r) {
 				smartMu.Lock()
 				prev, ok := smartLast[name]
 				smartMu.Unlock()
@@ -167,6 +214,12 @@ func parseSmart(name string, r *smartJSON) model.Drive {
 		Capacity: r.UserCapacity.Bytes, UpdatedAt: time.Now().UnixMilli()}
 	if d.Model == "" {
 		d.Model = r.ModelFamily
+	}
+	if d.Model == "" {
+		d.Model = strings.TrimSpace(r.SCSIModel)
+	}
+	if d.Model == "" {
+		d.Model = strings.TrimSpace(r.SCSIVendor + " " + r.SCSIProduct)
 	}
 	if d.Capacity == 0 {
 		d.Capacity = r.NVMeTotalCapacity
