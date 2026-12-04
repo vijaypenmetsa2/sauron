@@ -77,15 +77,9 @@ function wallFor(nodeId) {
 // part of the host's, so totals skip it.
 const hostOf = (n) => (n?.parentId ? S.nodes.find((p) => p.id === n.parentId) || null : null);
 const guestsOf = (id) => S.nodes.filter((n) => n.parentId === id);
-// Hosts first, each followed by its VMs (so VM cards sit next to their host).
+// Machine cards follow the saved order exactly (VMs can be placed anywhere).
 function orderedNodes(order) {
-  const out = [];
-  const list = order ? sortBy(S.nodes, order) : S.nodes;
-  for (const n of list) {
-    if (hostOf(n)) continue;
-    out.push(n, ...(order ? sortBy(guestsOf(n.id), order) : guestsOf(n.id)));
-  }
-  return out;
+  return order ? sortBy(S.nodes, order) : S.nodes.slice();
 }
 // VMs have no real CPU temperature (only a fake virtual sensor, if anything).
 const isVM = (node, host) => !!(hostOf(node) || host?.vm);

@@ -122,13 +122,13 @@ The Min/Max columns in the sensor tables are tracked by Sauron from the time it 
 
 ## Rearranging the overview
 
-Click the ✎ button next to ⚙ Settings to enter edit mode, then drag tiles to rearrange them within their section (summary tiles, plug tiles, machine cards). Click ✓ to save, or press Esc to cancel. The layout is stored on the Sauron server, so every browser shows the same one. Machine order also sets the tab order, and VMs stay next to their host.
+Click the ✎ button next to ⚙ Settings to enter edit mode, then drag tiles to rearrange them within their section (summary tiles, plug tiles, machine cards). Click ✓ to save, or press Esc to cancel. The layout is stored on the Sauron server, so every browser shows the same one. Machine order also sets the tab order.
 
 ## VMs: link a Nazgûl to its host
 
 If you run a Nazgûl inside a VM or LXC, open that machine's page → **Edit** and set **Runs on** to its host. You can also pick which Proxmox VM it is; Sauron pre-fills this when the VM's name matches a guest on a Proxmox host.
 
-- The VM keeps its own tab and card, tagged "VM 104 on proxmox-host" and placed next to its host.
+- The VM keeps its own tab and card, tagged "VM 104 on proxmox-host". Place it anywhere with the ✎ layout editor.
 - Overview totals (memory, average CPU, threads, network, power) count physical machines only, so a VM's resources aren't counted twice.
 - On the host's page, that guest's row in the Proxmox table links to the VM's Nazgûl.
 - CPU temperature is hidden for VMs, which have no real one. Agents also detect when they run inside a VM, so this works even for VMs you haven't linked.
