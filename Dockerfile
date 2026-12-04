@@ -1,5 +1,5 @@
 # ---- build: Sauron server + Nazgul agents for every platform ----
-FROM golang:1.23-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY . .
 RUN go mod tidy
@@ -13,7 +13,7 @@ RUN set -e; \
     done
 
 # ---- runtime ----
-FROM alpine:3.20
+FROM alpine:3
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=build /out/sauron /app/sauron
 COPY --from=build /out/bin /app/bin
