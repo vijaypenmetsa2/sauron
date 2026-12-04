@@ -2,7 +2,7 @@
 package model
 
 // Version is shared by Sauron and Nazgul; Sauron flags agents running an older one.
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 // Stats is one full snapshot reported by a Nazgul agent.
 type Stats struct {
@@ -36,6 +36,7 @@ type Host struct {
 	Procs           uint64 `json:"procs"`
 	Model           string `json:"model,omitempty"`     // e.g. Synology DS920+
 	Container       bool   `json:"container,omitempty"` // agent runs inside Docker
+	VM              bool   `json:"vm,omitempty"`        // machine is a virtual machine (guest)
 }
 
 type CPU struct {

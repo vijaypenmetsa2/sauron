@@ -181,6 +181,7 @@ func (c *collector) collect() {
 				Hostname: hi.Hostname, OS: hi.OS, Platform: hi.Platform, PlatformVersion: hi.PlatformVersion,
 				Kernel: hi.KernelVersion, Arch: runtime.GOARCH, BootTime: hi.BootTime, Procs: hi.Procs,
 				Container: hostRoot != "",
+				VM:        hi.VirtualizationRole == "guest",
 			}
 			hostExtras(&c.hostInfo)
 		}

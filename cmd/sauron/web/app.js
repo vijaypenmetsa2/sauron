@@ -18,6 +18,8 @@ const S = {
   closedChips: JSON.parse(localStorage.getItem('closedChips') || '{}'),
   charts: [],
   busy: false,
+  layout: {},
+  editing: false,
 };
 
 /* ---------------- formatting ---------------- */
@@ -84,6 +86,9 @@ function orderedNodes() {
   }
   return out;
 }
+// VMs have no real CPU temperature (only a fake virtual sensor, if anything).
+const isVM = (node, host) => !!(hostOf(node) || host?.vm);
+const cpuTempOf = (node, host, t) => (isVM(node, host) ? null : t);
 const outdated = (ver) => ver && S.cfg && S.cfg.version && ver !== S.cfg.version;
 
 /* ---------------- api ---------------- */
@@ -191,6 +196,23 @@ function drawSpark(cv, pts) {
   };
   line('m', css('--c2'), false);
   line('c', css('--c1'), true);
+}
+
+// Power sparkline for a plug: scaled to its own recent peak.
+function drawPowerSpark(cv, pts) {
+  const { ctx, w, h } = setupCanvas(cv);
+  if (pts.length < 2) return;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1;
+  const hi = Math.max(...pts.map((p) => p.w), 1) * 1.15;
+  const x = (t) => ((t - t0) / (t1 - t0 || 1)) * w, y = (v) => h - 2 - (v / hi) * (h - 4);
+  const col = css('--c4');
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(x(p.t), y(p.w)) : ctx.moveTo(x(p.t), y(p.w))));
+  ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, col + '55'); g.addColorStop(1, col + '00');
+  ctx.fillStyle = g; ctx.fill();
 }
 
 /* ---------------- line chart ---------------- */
@@ -308,30 +330,35 @@ function renderOverview() {
   const vmNote = vms ? `${vms} VM${vms > 1 ? 's' : ''} counted in ${vms > 1 ? 'their hosts' : 'its host'}` : '';
   let hottest = null;
   for (const n of on) {
-    const cands = [['CPU', n.cpu.tempC], ...(n.gpus || []).map((g) => ['GPU', g.tempC]), ...(n.diskTemps || []).map((d) => ['Disk', d.tempC])];
+    const cands = [['CPU', cpuTempOf(n, n.host, n.cpu.tempC)], ...(n.gpus || []).map((g) => ['GPU', g.tempC]), ...(n.diskTemps || []).map((d) => ['Disk', d.tempC])];
     for (const [what, v] of cands) if (isNum(v) && (!hottest || v > hottest.v)) hottest = { v, what, name: n.name };
   }
   const power = phys.reduce((a, n) => a + (n.cpu.powerW || 0) + (n.gpus || []).reduce((b, g) => b + (g.powerW || 0), 0), 0);
 
-  let h = `<div class="grid summary">
-    <div class="card stat"><div class="label">Nazgûl online</div><div class="value">${on.length}<small>/ ${S.nodes.length}</small></div><div class="sub">${[S.nodes.length - on.length ? S.nodes.length - on.length + ' unreachable' : vms ? '' : 'all accounted for', vmNote].filter(Boolean).join(' · ')}</div></div>
-    <div class="card stat"><div class="label">Average CPU</div><div class="value">${fmtPct(avgCpu)}</div><div class="sub">${phys.reduce((a, n) => a + (n.cpu.threads || 0), 0)} threads total</div></div>
-    <div class="card stat"><div class="label">Memory</div><div class="value">${memT ? Math.round((memU / memT) * 100) : '—'}<small>%</small></div><div class="sub">${fmtBytes(memU)} / ${fmtBytes(memT)}</div></div>
-    <div class="card stat"><div class="label">Network ↓ / ↑</div><div class="value" style="font-size:19px">${fmtRate(rx)}</div><div class="sub">↑ ${fmtRate(tx)}</div></div>
-    ${hottest ? `<div class="card stat"><div class="label">Hottest</div><div class="value ${tempCls(hottest.v)}">${fmtTemp(hottest.v)}</div><div class="sub">${esc(hottest.name)} · ${hottest.what}</div></div>` : ''}
-    ${wallSummary()}
-    ${power ? `<div class="card stat"><div class="label">Measured power</div><div class="value">${Math.round(power)}<small>W</small></div><div class="sub">CPU + GPU packages</div></div>` : ''}
-  </div>${plugStrip()}<div class="grid nodes">`;
+  const stat = (id, label, value, sub, cls = '') => ({ id, html: `<div class="card stat" data-sort-item="${id}"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="sub">${sub}</div></div>` });
+  const wall = wallTotals();
+  const tiles = [
+    stat('online', 'Nazgûl online', `${on.length}<small>/ ${S.nodes.length}</small>`, [S.nodes.length - on.length ? S.nodes.length - on.length + ' unreachable' : vms ? '' : 'all accounted for', vmNote].filter(Boolean).join(' · ')),
+    stat('cpu', 'Average CPU', fmtPct(avgCpu), `${phys.reduce((a, n) => a + (n.cpu.threads || 0), 0)} threads total`),
+    stat('memory', 'Memory', `${memT ? Math.round((memU / memT) * 100) : '—'}<small>%</small>`, `${fmtBytes(memU)} / ${fmtBytes(memT)}`),
+    stat('network', 'Network ↓ / ↑', `<span style="font-size:19px">${fmtRate(rx)}</span>`, `↑ ${fmtRate(tx)}`),
+    hottest && stat('hottest', 'Hottest', fmtTemp(hottest.v), `${esc(hottest.name)} · ${hottest.what}`, tempCls(hottest.v)),
+    wall && stat('wall', 'Wall power', `${Math.round(wall.w)}<small>W</small>`, `${wall.n} plug${wall.n > 1 ? 's' : ''} · today ${fmtKWh(wall.today)}`, 'wall'),
+    power && stat('power', 'Measured power', `${Math.round(power)}<small>W</small>`, 'CPU + GPU packages'),
+  ].filter(Boolean);
 
-  for (const n of orderedNodes()) h += nodeCard(n);
-  h += '</div>';
+  let h = S.editing ? `<div class="edit-banner">Drag tiles to rearrange them within their section. Press <b>✓</b> (top right) to save, or <b>Esc</b> to cancel.</div>` : '';
+  h += `<div class="grid summary" data-sort-group="summary">${sortBy(tiles, S.layout.summary).map((t) => t.html).join('')}</div>`;
+  h += plugTiles();
+  h += `<div class="grid nodes" data-sort-group="nodes">${orderedNodes().map(nodeCard).join('')}</div>`;
   view.innerHTML = h;
   for (const n of S.nodes) { const cv = $(`#spark-${n.id}`); if (cv) drawSpark(cv, n.spark || []); }
+  for (const p of S.plugs || []) { const cv = $(`#pspark-${p.id}`); if (cv) drawPowerSpark(cv, p.spark || []); }
 }
 
 function nodeCard(n) {
   if (!n.cpu) {
-    return `<a class="card node-card offline" href="#/node/${n.id}">
+    return `<a data-sort-item="${n.id}" class="card node-card offline" href="#/node/${n.id}">
       <div class="nc-head"><span class="dot off"></span><div><div class="name">${esc(n.name)}</div><div class="os">${esc(n.address)}</div></div>
       <div class="up">${n.lastSeen ? 'seen ' + ago(n.lastSeen) : 'never connected'}</div></div>
       <div class="err">${esc(n.error || 'waiting for first contact…')}</div></a>`;
@@ -342,19 +369,19 @@ function nodeCard(n) {
   const gpuGauge = g
     ? gauge(g.usage, 'GPU', g.tempC != null ? `<span class="${tempCls(g.tempC)}">${fmtTemp(g.tempC)}</span>` : '', 'var(--c3)')
     : n.memory.swapTotal ? gauge((n.memory.swapUsed / n.memory.swapTotal) * 100, 'Swap', fmtBytes(n.memory.swapUsed), 'var(--c3)') : '';
-  return `<a class="card node-card ${n.online ? '' : 'offline'} ${hostOf(n) ? 'guest' : ''}" href="#/node/${n.id}">
+  return `<a data-sort-item="${n.id}" class="card node-card ${n.online ? '' : 'offline'} ${hostOf(n) ? 'guest' : ''}" href="#/node/${n.id}">
     <div class="nc-head">
       <span class="dot ${n.online ? 'on' : 'off'}"></span>
       <div><div class="name">${esc(n.name)}</div><div class="os">${hostOf(n) ? `<span class="vm-tag">VM${n.vmid ? ' ' + n.vmid : ''} on ${esc(hostOf(n).name)}</span> · ` : ''}${esc(osName(n.host))} · ${esc(n.host?.arch || '')}</div></div>
       <div class="up">up ${fmtUptime(n.host?.uptime)}<br>${n.online ? n.latencyMs + ' ms' : 'offline · ' + ago(n.lastSeen)}</div>
     </div>
     <div class="gauges">
-      ${gauge(n.cpu.usage, 'CPU', n.cpu.tempC != null ? `<span class="${tempCls(n.cpu.tempC)}">${fmtTemp(n.cpu.tempC)}</span>` : fmtMHz(n.cpu.freqMHz))}
+      ${gauge(n.cpu.usage, 'CPU', isNum(cpuTempOf(n, n.host, n.cpu.tempC)) ? `<span class="${tempCls(n.cpu.tempC)}">${fmtTemp(n.cpu.tempC)}</span>` : fmtMHz(n.cpu.freqMHz))}
       ${gauge(n.memory.usedPercent, 'RAM', fmtBytes(n.memory.used, 1), 'var(--c2)')}
       ${gpuGauge}
     </div>
     <div class="kv">${kvRows([
-      ['CPU temp', n.cpu.tempC, fmtTemp, tempCls(n.cpu.tempC)],
+      ['CPU temp', cpuTempOf(n, n.host, n.cpu.tempC), fmtTemp, tempCls(n.cpu.tempC)],
       ['GPU temp', g?.tempC, fmtTemp, tempCls(g?.tempC)],
       ['Clock', n.cpu.freqMHz > 0 ? n.cpu.freqMHz : null, fmtMHz],
       ['Disk temp', diskT, fmtTemp, tempCls(diskT)],
@@ -488,7 +515,7 @@ function renderDetail() {
   const tile = (label, value, sub = '', cls = '') => `<div class="card stat"><div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="sub">${sub}</div></div>`;
   $('#d-tiles').innerHTML = [
     tile('CPU', fmtPct(st.cpu.usage), `${st.cpu.cores}C / ${st.cpu.threads}T${st.cpu.load ? ' · load ' + st.cpu.load[0].toFixed(2) : ''}`),
-    isNum(st.cpu.tempC) ? tile('CPU temp', fmtTemp(st.cpu.tempC), fmtMHz(st.cpu.freqMHz), tempCls(st.cpu.tempC)) : tile('CPU clock', fmtMHz(st.cpu.freqMHz), 'average'),
+    isNum(cpuTempOf(D.node, st.host, st.cpu.tempC)) ? tile('CPU temp', fmtTemp(st.cpu.tempC), fmtMHz(st.cpu.freqMHz), tempCls(st.cpu.tempC)) : tile('CPU clock', fmtMHz(st.cpu.freqMHz), 'average'),
     wallFor(D.node.id) ? tile('Wall power', fmtW(wallFor(D.node.id).w), `today ${fmtKWh(wallFor(D.node.id).today)} · month ${fmtKWh(wallFor(D.node.id).month)}`, 'wall') : '',
     isNum(st.cpu.powerW) ? tile('CPU power', fmtW(st.cpu.powerW), 'package') : '',
     tile('Memory', fmtPct(st.memory.usedPercent), `${fmtBytes(st.memory.used)} / ${fmtBytes(st.memory.total)}`),
@@ -683,7 +710,9 @@ function renderSensors() {
   const q = S.filter.sensors.toLowerCase();
   const mm = S.detail.minmax || {};
   const chips = new Map();
+  const vm = isVM(S.detail.node, st.host);
   for (const s of st.sensors || []) {
+    if (vm && s.type === 'temp' && /cpu|core|k10|zen|acpi|thermal|soc|package/i.test(s.chip + ' ' + s.label)) continue;
     if (q && !s.chip.toLowerCase().includes(q) && !s.label.toLowerCase().includes(q)) continue;
     if (!chips.has(s.chip)) chips.set(s.chip, []);
     chips.get(s.chip).push(s);
@@ -850,24 +879,36 @@ $('#btn-logout').onclick = async () => {
   location.replace('/login');
 };
 
-function wallSummary() {
+function wallTotals() {
   const on = (S.plugs || []).filter((p) => p.online && isNum(p.powerW));
-  if (!on.length) return '';
-  const w = on.reduce((a, p) => a + p.powerW, 0), today = on.reduce((a, p) => a + (p.todayWh || 0), 0);
-  return `<div class="card stat"><div class="label">Wall power</div><div class="value wall">${Math.round(w)}<small>W</small></div><div class="sub">${on.length} plug${on.length > 1 ? 's' : ''} · today ${fmtKWh(today)}</div></div>`;
+  if (!on.length) return null;
+  return { n: on.length, w: on.reduce((a, p) => a + p.powerW, 0), today: on.reduce((a, p) => a + (p.todayWh || 0), 0) };
 }
 
-// One chip per plug: live watts, today's energy, and which machine it feeds.
-function plugStrip() {
-  const ps = S.plugs || [];
+// Sort items by a saved list of ids; unknown items keep their order at the end.
+function sortBy(items, order) {
+  const pos = new Map((order || []).map((id, i) => [id, i]));
+  const key = (t, i) => (pos.has(t.id) ? pos.get(t.id) : 1e6 + i);
+  return items.map((t, i) => [t, key(t, i)]).sort((a, b) => a[1] - b[1]).map(([t]) => t);
+}
+
+// One tile per plug, sharing the row (1 = full width … 4 per row), with a live power graph.
+function plugTiles() {
+  const ps = sortBy(S.plugs || [], S.layout.plugs);
   if (!ps.length) return '';
   const nodeName = (id) => S.nodes.find((n) => n.id === id)?.name;
-  return `<div class="plug-strip">${ps.map((p) => `<div class="plug-chip ${p.online ? '' : 'off'}" title="${esc(p.error || (p.model ? p.model + ' · ' + p.host : p.host))}">
-    <span class="dot ${p.online ? (p.on === false ? '' : 'on') : 'off'}"></span>
-    <span class="pc-name">⚡ ${esc(p.name)}${nodeName(p.nodeId) ? ` <span class="dim">→ ${esc(nodeName(p.nodeId))}</span>` : ''}</span>
-    <b class="num">${p.online ? (p.on === false ? 'off' : fmtW(p.powerW)) : 'offline'}</b>
-    ${p.online && isNum(p.todayWh) ? `<span class="dim num">${fmtKWh(p.todayWh)} today</span>` : ''}
-  </div>`).join('')}</div>`;
+  return `<div class="plug-tiles" data-sort-group="plugs">${ps.map((p) => {
+    const val = !p.online ? '<span class="dim">offline</span>' : p.on === false ? '<span class="dim">off</span>' : `${isNum(p.powerW) ? Math.round(p.powerW) : '—'}<small>W</small>`;
+    const sub = p.online ? [isNum(p.todayWh) && `today ${fmtKWh(p.todayWh)}`, isNum(p.monthWh) && `month ${fmtKWh(p.monthWh)}`].filter(Boolean).join(' · ') : esc(p.error || 'connecting…');
+    return `<div class="card plug-tile ${p.online ? '' : 'offline'}" data-sort-item="${p.id}" title="${esc((p.model ? p.model + ' · ' : '') + p.host)}">
+      <div class="pt-text">
+        <div class="label"><span class="dot ${p.online ? (p.on === false ? '' : 'on') : 'off'}"></span>⚡ ${esc(p.name)}${nodeName(p.nodeId) ? ` <span class="dim">→ ${esc(nodeName(p.nodeId))}</span>` : ''}</div>
+        <div class="value wall">${val}</div>
+        <div class="sub">${sub}</div>
+      </div>
+      <canvas class="pt-spark" id="pspark-${p.id}"></canvas>
+    </div>`;
+  }).join('')}</div>`;
 }
 
 function plugsSection() {
@@ -983,6 +1024,71 @@ window.removeNode = async () => {
   location.hash = '#/';
 };
 
+/* ---------------- edit layout ---------------- */
+const ICON_EDIT = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25ZM20.7 7.04a1 1 0 0 0 0-1.41l-2.33-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.82-1.83Z"/></svg>';
+const ICON_DONE = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17Z"/></svg>';
+function setEditButton() {
+  const b = $('#btn-edit');
+  b.innerHTML = S.editing ? ICON_DONE : ICON_EDIT;
+  b.classList.toggle('active', S.editing);
+  b.title = S.editing ? 'Save layout' : 'Rearrange the overview';
+  document.body.classList.toggle('editing', S.editing);
+}
+function stopEditing() { S.editing = false; setEditButton(); renderOverview(); }
+const domOrder = (group) => $$(`[data-sort-group="${group}"] > [data-sort-item]`).map((e) => e.dataset.sortItem);
+// New order for what's on screen, keeping ids that aren't shown right now at the end.
+const merged = (shown, prev) => [...shown, ...(prev || []).filter((id) => !shown.includes(id))];
+
+async function saveLayout() {
+  const layout = { summary: merged(domOrder('summary'), S.layout.summary), plugs: merged(domOrder('plugs'), S.layout.plugs) };
+  const nodes = merged(domOrder('nodes'), S.nodes.map((n) => n.id));
+  try {
+    S.layout = await api('/api/layout', { method: 'PUT', body: JSON.stringify(layout) });
+    await api('/api/nodes/order', { method: 'POST', body: JSON.stringify(nodes) });
+    S.nodes.sort((a, b) => nodes.indexOf(a.id) - nodes.indexOf(b.id));
+    renderTabs();
+    toast('Layout saved');
+  } catch (e) { toast('Could not save layout: ' + e.message); }
+}
+
+$('#btn-edit').onclick = async () => {
+  if (!S.editing) {
+    if (S.route.page !== 'overview') location.hash = '#/';
+    S.editing = true; setEditButton(); renderOverview();
+    return;
+  }
+  await saveLayout();
+  stopEditing();
+};
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.editing && $('#modal').hidden) stopEditing(); });
+window.addEventListener('hashchange', () => { if (S.editing && S.route.page !== 'overview') stopEditing(); });
+
+// Pointer-based drag (works with mouse and touch): items swap within their own section.
+let drag = null;
+view.addEventListener('pointerdown', (e) => {
+  if (!S.editing || e.button > 0) return;
+  const item = e.target.closest('[data-sort-item]');
+  if (!item || !item.parentElement?.dataset.sortGroup) return;
+  e.preventDefault();
+  drag = { item, group: item.parentElement };
+  item.classList.add('dragging');
+  item.setPointerCapture(e.pointerId);
+});
+view.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-sort-item]');
+  if (!over || over === drag.item || over.parentElement !== drag.group) return;
+  const items = [...drag.group.children];
+  if (items.indexOf(drag.item) < items.indexOf(over)) over.after(drag.item); else over.before(drag.item);
+});
+const endDrag = () => { if (drag) { drag.item.classList.remove('dragging'); drag = null; } };
+view.addEventListener('pointerup', endDrag);
+view.addEventListener('pointercancel', endDrag);
+// While editing, cards are drag handles, not links.
+view.addEventListener('click', (e) => { if (S.editing && e.target.closest('[data-sort-item]')) e.preventDefault(); }, true);
+view.addEventListener('dragstart', (e) => { if (S.editing) e.preventDefault(); });
+setEditButton();
+
 $('#btn-add').onclick = openAdd;
 $('#btn-settings').onclick = openSettings;
 
@@ -1002,11 +1108,12 @@ async function tick() {
     S.plugs = S.plugInfo?.plugs || [];
     renderTabs();
     if (S.route.page === 'overview') {
-      renderOverview();
+      if (!S.editing) renderOverview(); // freeze the layout while it's being rearranged
     } else {
       const id = S.route.id;
       const d = await api(`/api/nodes/${id}?since=${S.lastT}`);
       if (S.route.page !== 'node' || S.route.id !== id) return;
+      if (isVM(d.node, d.stats?.host)) d.history.forEach((p) => delete p.ct);
       S.hist.push(...d.history);
       if (d.history.length) S.lastT = d.history[d.history.length - 1].t;
       const cut = Date.now() - 65 * 60e3;
@@ -1027,6 +1134,7 @@ window.addEventListener('resize', () => { if (S.route.page === 'node') drawChart
 (async function init() {
   S.range = +localStorage.getItem('range') || S.range;
   S.session = await api('/api/session').catch(() => ({ authEnabled: false }));
+  S.layout = await api('/api/layout').catch(() => ({}));
   renderAuthUI();
   S.cfg = await api('/api/config').catch(() => ({ url: location.origin, token: '?', pollMs: 2000, version: '?' }));
   S.route = parseRoute();

@@ -258,6 +258,22 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .vm-tag a { color: inherit; text-decoration: underline; }
 .mini.vm-mini { color: var(--c3); border: 1px solid rgba(185, 140, 255, .4); border-radius: 5px; padding: 0 4px; font-size: 10px; }
 .node-card.guest { border-left: 3px solid rgba(185, 140, 255, .55); }
+/* plug tiles: share the row, max 4 per row, same height as the summary tiles */
+.plug-tiles { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; }
+.plug-tile { flex: 1 1 calc((100% - 42px) / 4); min-width: 230px; display: flex; align-items: center; gap: 16px; padding: 14px 16px; }
+.plug-tile.offline { opacity: .65; }
+.plug-tile .pt-text { flex: 0 0 auto; max-width: 60%; min-width: 0; }
+.plug-tile .label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plug-tile .value { font-size: 24px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.plug-tile .value small { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+.plug-tile .sub { font-size: 12px; color: var(--dim); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-spark { flex: 1; min-width: 60px; height: 56px; display: block; }
+
+/* edit-layout mode */
+.icon-btn.active { color: #1a0b00; background: linear-gradient(180deg, #ff9a35, #e86d0c); border-color: transparent; }
+.edit-banner { border: 1px dashed rgba(255, 138, 31, .5); background: rgba(255, 138, 31, .07); color: var(--accent2); padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 13px; }
+body.editing [data-sort-group] > [data-sort-item] { outline: 2px dashed rgba(255, 138, 31, .45); outline-offset: 2px; cursor: grab; touch-action: none; user-select: none; transform: none; }
+body.editing [data-sort-group] > [data-sort-item].dragging { opacity: .45; cursor: grabbing; }
 .plug-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; }
 .plug-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; padding: 7px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
 .plug-chip.off { opacity: .6; }

@@ -108,13 +108,19 @@ func (a *apiHandler) overview(w http.ResponseWriter, r *http.Request) {
 
 // sparkline returns up to max evenly spaced points from the last window ms.
 func sparkline(h []Point, window int64, max int) []Point {
-	out := []Point{}
+	return sparklineOf(h, func(p Point) int64 { return p.T }, window, max)
+}
+
+// sparklineOf returns up to max evenly spaced samples from the last window ms
+// of a time-ordered series.
+func sparklineOf[T any](h []T, ts func(T) int64, window int64, max int) []T {
+	out := []T{}
 	if len(h) == 0 {
 		return out
 	}
-	cut := h[len(h)-1].T - window
+	cut := ts(h[len(h)-1]) - window
 	i := len(h) - 1
-	for i > 0 && h[i-1].T >= cut {
+	for i > 0 && ts(h[i-1]) >= cut {
 		i--
 	}
 	recent := h[i:]

@@ -49,9 +49,17 @@ type PlugReading struct {
 	Updated int64    `json:"updated,omitempty"`
 }
 
+// PlugPoint is one power sample (W) for a plug's history graph.
+type PlugPoint struct {
+	T int64   `json:"t"`
+	W float64 `json:"w"`
+}
+
 type plugMgr struct {
-	path     string
-	interval func() time.Duration
+	path       string
+	interval   func() time.Duration
+	historyMin int
+	hist       map[string][]PlugPoint
 
 	mu       sync.Mutex
 	cfg      plugConfig
@@ -59,8 +67,8 @@ type plugMgr struct {
 	cancels  map[string]context.CancelFunc
 }
 
-func newPlugMgr(dataDir string, interval func() time.Duration) *plugMgr {
-	m := &plugMgr{path: filepath.Join(dataDir, "tapo.json"), interval: interval,
+func newPlugMgr(dataDir string, interval func() time.Duration, historyMin int) *plugMgr {
+	m := &plugMgr{path: filepath.Join(dataDir, "tapo.json"), interval: interval, historyMin: historyMin, hist: map[string][]PlugPoint{},
 		readings: map[string]PlugReading{}, cancels: map[string]context.CancelFunc{}}
 	if b, err := os.ReadFile(m.path); err == nil {
 		if err := json.Unmarshal(b, &m.cfg); err != nil {
@@ -125,6 +133,18 @@ func (m *plugMgr) run(ctx context.Context, p Plug) {
 		}
 		m.mu.Lock()
 		m.readings[p.ID] = r
+		if r.Online && r.PowerW != nil {
+			h := append(m.hist[p.ID], PlugPoint{T: r.Updated, W: *r.PowerW})
+			cut := r.Updated - int64(m.historyMin)*60_000
+			i := 0
+			for i < len(h) && h[i].T < cut {
+				i++
+			}
+			if i > 0 && i > len(h)/8 {
+				h = append(make([]PlugPoint, 0, len(h)), h[i:]...)
+			}
+			m.hist[p.ID] = h
+		}
 		m.mu.Unlock()
 
 		// Plugs refresh their own power reading about once a second; don't hammer them.
@@ -181,6 +201,7 @@ func readPlug(ctx context.Context, cl *klapClient) PlugReading {
 type plugView struct {
 	Plug
 	PlugReading
+	Spark []PlugPoint `json:"spark"`
 }
 
 func (m *plugMgr) list() []plugView {
@@ -188,7 +209,7 @@ func (m *plugMgr) list() []plugView {
 	defer m.mu.Unlock()
 	out := make([]plugView, 0, len(m.cfg.Plugs))
 	for _, p := range m.cfg.Plugs {
-		out = append(out, plugView{p, m.readings[p.ID]})
+		out = append(out, plugView{p, m.readings[p.ID], sparklineOf(m.hist[p.ID], func(x PlugPoint) int64 { return x.T }, 3*60_000, 90)})
 	}
 	return out
 }
@@ -349,6 +370,7 @@ func (m *plugMgr) handleDelete(w http.ResponseWriter, r *http.Request) {
 				delete(m.cancels, id)
 			}
 			delete(m.readings, id)
+			delete(m.hist, id)
 			m.cfg.Plugs = append(m.cfg.Plugs[:i], m.cfg.Plugs[i+1:]...)
 			m.saveLocked()
 			writeJSON(w, 200, map[string]bool{"ok": true})

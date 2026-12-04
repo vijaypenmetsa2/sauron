@@ -120,6 +120,10 @@ After that, remove the node in the dashboard (**Edit / Remove** on its page).
 
 The Min/Max columns in the sensor tables are tracked by Sauron from the time it starts.
 
+## Rearranging the overview
+
+Click the ✎ button next to ⚙ Settings to enter edit mode, then drag tiles to rearrange them within their section (summary tiles, plug tiles, machine cards). Click ✓ to save, or press Esc to cancel. The layout is stored on the Sauron server, so every browser shows the same one. Machine order also sets the tab order, and VMs stay next to their host.
+
 ## VMs: link a Nazgûl to its host
 
 If you run a Nazgûl inside a VM or LXC, open that machine's page → **Edit** and set **Runs on** to its host. You can also pick which Proxmox VM it is; Sauron pre-fills this when the VM's name matches a guest on a Proxmox host.
@@ -127,6 +131,7 @@ If you run a Nazgûl inside a VM or LXC, open that machine's page → **Edit** a
 - The VM keeps its own tab and card, tagged "VM 104 on proxmox-host" and placed next to its host.
 - Overview totals (memory, average CPU, threads, network, power) count physical machines only, so a VM's resources aren't counted twice.
 - On the host's page, that guest's row in the Proxmox table links to the VM's Nazgûl.
+- CPU temperature is hidden for VMs, which have no real one. Agents also detect when they run inside a VM, so this works even for VMs you haven't linked.
 
 ## Wall power: Tapo smart plugs
 
@@ -135,7 +140,7 @@ Sauron can read TP-Link Tapo energy-monitoring plugs (P110, P115, P110M) directl
 1. Open ⚙ Settings → **Power plugs** and enter the email and password of the Tapo app account the plugs are set up with.
 2. Add each plug by its LAN IP address and pick the machine it powers.
 
-The overview then shows total wall power and today's energy, a live chip for each plug, and a "Wall power" row on each linked machine's card. The machine's page gets a Wall power tile and a Wall line in its Power Draw chart.
+The overview then shows a total wall-power tile, and a tile for each plug with live watts, today's and this month's kWh, and a power graph. Plug tiles share a row: 1 fills it, 2 split it, up to 4 per row. Each linked machine's card also gets a "Wall power" row. The machine's page gets a Wall power tile and a Wall line in its Power Draw chart.
 
 - Give each plug a fixed IP in your router.
 - If a plug reports "login rejected", turn on **Third-Party Compatibility** in the Tapo app (Me → Third-Party Services).
