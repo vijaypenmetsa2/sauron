@@ -207,3 +207,7 @@ cmd/sauron/        server, with web/ (dashboard) and scripts/ (installers) embed
 internal/model/    JSON types shared by both
 Dockerfile         builds Sauron + Nazgûl for 9 OS/arch targets
 ```
+
+## License
+
+[GPL-3.0](LICENSE)
