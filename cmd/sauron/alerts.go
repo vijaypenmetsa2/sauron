@@ -75,6 +75,7 @@ type Alert struct {
 	Limit    float64 `json:"limit"`
 	Since    int64   `json:"since"`
 	Resolved bool    `json:"resolved,omitempty"`
+	Acked    bool    `json:"acked,omitempty"` // "It's all good": hidden until it clears or gets worse
 	At       int64   `json:"at"`
 }
 
@@ -168,7 +169,11 @@ func (a *alertMgr) apply(nodeID, node string, conds []cond, seen map[string]bool
 			if active && c.clear {
 				delete(a.st.Active, c.key)
 				cur.Resolved, cur.At, cur.Detail = true, now, c.detail
-				a.queueLocked(cur)
+				if cur.Acked {
+					a.recordLocked(cur) // already marked all good: no "resolved" email
+				} else {
+					a.queueLocked(cur)
+				}
 				changed = true
 			}
 		}
@@ -180,6 +185,10 @@ func (a *alertMgr) apply(nodeID, node string, conds []cond, seen map[string]bool
 
 func (a *alertMgr) queueLocked(al Alert) {
 	a.pending = append(a.pending, al)
+	a.recordLocked(al)
+}
+
+func (a *alertMgr) recordLocked(al Alert) {
 	a.st.History = append([]Alert{al}, a.st.History...)
 	if len(a.st.History) > 200 {
 		a.st.History = a.st.History[:200]
@@ -366,6 +375,43 @@ func (a *alertMgr) CheckOffline(nodes []*nodeState) {
 	}
 }
 
+// Ack marks active alerts as all good. They leave the dashboard and send no
+// "resolved" email, but stay tracked: if one clears and comes back, or a bad
+// sector count grows, it alerts again as usual. Returns how many were marked.
+func (a *alertMgr) Ack(keys []string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now().UnixMilli()
+	n := 0
+	for _, k := range keys {
+		al, ok := a.st.Active[k]
+		if !ok || al.Acked {
+			continue
+		}
+		al.Acked = true
+		a.st.Active[k] = al
+		h := al
+		h.At = now
+		a.recordLocked(h)
+		n++
+	}
+	if n > 0 {
+		a.saveStateLocked()
+	}
+	return n
+}
+
+// unackedLocked counts the alerts still shown on the dashboard.
+func (a *alertMgr) unackedLocked() int {
+	n := 0
+	for _, al := range a.st.Active {
+		if !al.Acked {
+			n++
+		}
+	}
+	return n
+}
+
 // Forget drops alerts for a removed machine.
 func (a *alertMgr) Forget(nodeID string) {
 	a.mu.Lock()
@@ -479,7 +525,7 @@ func (a *alertMgr) flush() {
 		return
 	}
 	events := a.pending
-	active := len(a.st.Active)
+	active := a.unackedLocked()
 	a.mu.Unlock()
 
 	subject, body := buildEmail(events, active, a.publicURL, time.Now())
@@ -515,7 +561,9 @@ func (a *alertMgr) handleGet(w http.ResponseWriter, r *http.Request) {
 	cfg.SMTPPass = "" // never sent back to the browser
 	active := make([]Alert, 0, len(a.st.Active))
 	for _, al := range a.st.Active {
-		active = append(active, al)
+		if !al.Acked {
+			active = append(active, al)
+		}
 	}
 	sort.Slice(active, func(i, j int) bool { return active[i].Since > active[j].Since })
 	hist := a.st.History
@@ -594,6 +642,17 @@ func (a *alertMgr) handlePut(w http.ResponseWriter, r *http.Request) {
 	}
 	a.cfg = c
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (a *alertMgr) handleAck(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Keys []string `json:"keys"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Keys) == 0 || len(req.Keys) > 1000 {
+		writeJSON(w, 400, map[string]string{"error": "bad request"})
+		return
+	}
+	writeJSON(w, 200, map[string]int{"acked": a.Ack(req.Keys)})
 }
 
 func (a *alertMgr) handleTest(w http.ResponseWriter, r *http.Request) {

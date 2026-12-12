@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"io"
 	"mime/quotedprintable"
 	"net"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -242,5 +244,67 @@ func TestSavedSMTPPasswordNotReusedForNewServer(t *testing.T) {
 	}
 	if c := put(`{"smtpHost":"smtp2.example.com","smtpUser":"me@example.com","smtpPass":"new",` + base + `}`); c != 200 || a.cfg.SMTPPass != "new" {
 		t.Fatalf("new server with new password: code %d", c)
+	}
+}
+
+func TestAckHidesAlertUntilItGetsWorse(t *testing.T) {
+	a := newTestAlerts(t)
+	n := Node{ID: "pve", Name: "node2"}
+	drive := func(pending uint64) *model.Stats {
+		return &model.Stats{Drives: []model.Drive{{Name: "sdc", Kind: "HDD", Serial: "W1", Health: "PASSED", Pending: uptrT(pending)}}}
+	}
+	visible := func() []Alert {
+		rec := httptest.NewRecorder()
+		a.handleGet(rec, httptest.NewRequest("GET", "/api/alerts", nil))
+		var v alertsView
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Active
+	}
+
+	a.Evaluate(n, drive(2))
+	got := visible()
+	if len(got) != 1 {
+		t.Fatalf("want 1 visible alert, got %+v", got)
+	}
+	if a.Ack([]string{got[0].Key, "no-such-key"}) != 1 {
+		t.Fatal("ack should mark exactly one alert")
+	}
+	a.pending = nil
+
+	// Same count again: stays hidden, no new email.
+	a.Evaluate(n, drive(2))
+	if len(visible()) != 0 || len(a.pending) != 0 {
+		t.Fatalf("acked alert came back: visible=%v pending=%v", visible(), kinds(a.pending))
+	}
+	// Survives a restart.
+	b := newAlertMgr(filepath.Dir(a.statePath), "")
+	if al := b.st.Active[got[0].Key]; !al.Acked {
+		t.Fatal("ack not saved to disk")
+	}
+	// It grows: alerts again.
+	a.Evaluate(n, drive(3))
+	if len(visible()) != 1 || len(a.pending) != 1 {
+		t.Fatalf("growth after ack should alert again: visible=%v pending=%v", visible(), kinds(a.pending))
+	}
+}
+
+func TestAckedAlertResolvesQuietly(t *testing.T) {
+	a := newTestAlerts(t)
+	n := Node{ID: "n1", Name: "server"}
+	read := func(c float64) { a.Evaluate(n, &model.Stats{CPU: model.CPU{TempC: fptrT(c)}}) }
+	read(90)
+	read(90)
+	a.Ack([]string{"n1|" + kCPUTemp})
+	a.pending = nil
+	read(70)
+	if len(a.pending) != 0 || len(a.st.Active) != 0 {
+		t.Fatalf("acked alert should clear without an email: pending=%v active=%d", kinds(a.pending), len(a.st.Active))
+	}
+	read(90)
+	read(90)
+	if len(a.pending) != 1 {
+		t.Fatalf("a new spike after clearing should alert again: %v", kinds(a.pending))
 	}
 }

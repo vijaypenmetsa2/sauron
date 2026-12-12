@@ -107,6 +107,7 @@ func main() {
 	prot.HandleFunc("GET /api/alerts", alerts.handleGet)
 	prot.HandleFunc("PUT /api/alerts/config", alerts.handlePut)
 	prot.HandleFunc("POST /api/alerts/test", alerts.handleTest)
+	prot.HandleFunc("POST /api/alerts/ack", alerts.handleAck)
 	prot.HandleFunc("GET /api/plugs", plugs.handleList)
 	prot.HandleFunc("PUT /api/plugs/account", plugs.handleAccount)
 	prot.HandleFunc("POST /api/plugs", plugs.handleAdd)

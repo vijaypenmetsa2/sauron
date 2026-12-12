@@ -273,7 +273,11 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
 /* alerts */
 .alert-banner { background: rgba(255, 69, 58, 0.12); border-radius: 14px; padding: 12px 16px; margin-bottom: 14px; font-size: 13px; }
 .alert-banner .ab-head { display: flex; align-items: center; gap: 12px; color: var(--hot); margin-bottom: 6px; }
-.alert-banner .ab-head a { margin-left: auto; color: var(--accent2); font-size: 12px; }
+.alert-banner .ab-head { align-items: flex-start; }
+.alert-banner .ab-actions { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.alert-banner .ab-actions a { color: var(--accent2); font-size: 12px; }
+.alert-banner .btn.ok { color: var(--text); background: rgba(255, 255, 255, 0.1); }
+.alert-banner .btn.ok:hover { background: rgba(255, 255, 255, 0.18); }
 .alert-banner .ab-row, .hist-row { display: flex; gap: 12px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); flex-wrap: wrap; font-size: 13px; }
 .alert-banner .ab-row a b { color: var(--text); }
 .notes.bad { background: rgba(255, 69, 58, 0.12); color: #ff6961; }

@@ -973,9 +973,22 @@ function alertBanner() {
   const act = S.alertInfo?.active || [];
   if (!act.length) return '';
   return `<div class="alert-banner">
-    <div class="ab-head"><b>⚠ ${act.length} active alert${act.length > 1 ? 's' : ''}</b><a href="#" data-action="alerts">Notification settings</a></div>
+    <div class="ab-head"><b>⚠ ${act.length} active alert${act.length > 1 ? 's' : ''}</b>
+      <div class="ab-actions"><a href="#" data-action="alerts">Notification settings</a>
+        <button class="btn sm ok" data-action="ackAlerts" title="Hide these alerts. You'll be alerted again if one clears and comes back, or gets worse.">✓ It's all good</button></div></div>
     ${act.map((a) => `<div class="ab-row"><a href="#/node/${esc(a.nodeId)}"><b>${esc(a.node)}</b></a><span>${esc(ALERT_TITLE[a.kind] || a.kind)}</span><span class="muted">${esc(a.detail)}</span><span class="dim">${ago(a.since)}</span></div>`).join('')}
   </div>`;
+}
+
+async function ackAlerts() {
+  const keys = (S.alertInfo?.active || []).map((a) => a.key);
+  if (!keys.length) return;
+  try {
+    await api('/api/alerts/ack', { method: 'POST', body: JSON.stringify({ keys }) });
+    S.alertInfo = await api('/api/alerts');
+    if (S.route.page === 'overview') renderOverview();
+    toast("Marked all good. You'll hear again if anything gets worse.");
+  } catch (e) { toast(e.message); }
 }
 
 function notifySection() {
@@ -1044,7 +1057,7 @@ function notifySection() {
     <label class="check"><input type="checkbox" id="al-drive" ${c.driveCheck !== false ? 'checked' : ''}> Drive health: failing drives, bad sectors (reallocated, pending, uncorrectable) and NVMe media errors</label>
     <div class="row end" style="margin-top:12px"><button class="btn" id="al-test">Save &amp; send test email</button><button class="btn primary" id="al-save">Save</button></div>
     ${hist.length ? `<hr class="sep"><div class="help"><p><b>Recent alerts</b></p></div>
-      ${hist.map((a) => `<div class="hist-row"><span class="${a.resolved ? 'cool' : 'hot'}">${a.resolved ? '✓' : '⚠'}</span><b>${esc(a.node)}</b><span>${esc(ALERT_TITLE[a.kind] || a.kind)}${a.resolved ? ' resolved' : ''}</span><span class="muted">${a.resolved ? '' : esc(a.detail)}</span><span class="dim">${ago(a.at)}</span></div>`).join('')}` : ''}`;
+      ${hist.map((a) => { const ok = a.resolved || a.acked; return `<div class="hist-row"><span class="${ok ? 'cool' : 'hot'}">${ok ? '✓' : '⚠'}</span><b>${esc(a.node)}</b><span>${esc(ALERT_TITLE[a.kind] || a.kind)}${a.resolved ? ' resolved' : a.acked ? ' marked all good' : ''}</span><span class="muted">${a.resolved ? '' : esc(a.detail)}</span><span class="dim">${ago(a.at)}</span></div>`; }).join('')}` : ''}`;
 }
 
 function openSettings(tab = S.settingsTab || 'general') {
@@ -1214,7 +1227,7 @@ setEditButton();
 $('#btn-add').onclick = openAdd;
 // Buttons inside rendered HTML use data-action instead of inline onclick, so the
 // page can run under a strict Content-Security-Policy (no inline script at all).
-const ACTIONS = { alerts: () => openSettings('notify'), add: () => openAdd(), update: () => openUpdate(), edit: () => openEdit(), remove: () => removeNode() };
+const ACTIONS = { alerts: () => openSettings('notify'), ackAlerts: () => ackAlerts(), add: () => openAdd(), update: () => openUpdate(), edit: () => openEdit(), remove: () => removeNode() };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
   if (!el || !ACTIONS[el.dataset.action]) return;
